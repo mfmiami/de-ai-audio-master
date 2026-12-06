@@ -116,7 +116,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </div>
       <div>
         <label>Varispeed % (blank = profile default)</label>
-        <input id="varispeed" type="number" step="0.05" placeholder="0 (elec/acoust) / +1.35 (vocal-dance) / +1.15 (rock) / +1.10 (hiphop)">
+        <input id="varispeed" type="number" step="0.05" placeholder="0 (elec/acoust) / +1.25 (vocal-dance) / +1.15 (rock) / +1.10 (hiphop)">
       </div>
       <div>
         <label>BPM (blank = auto)</label>
