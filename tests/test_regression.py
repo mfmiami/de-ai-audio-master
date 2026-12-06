@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Automated 4-archetype regression & future-proofing verification suite for De-AI Audio Master.
+Automated 5-archetype regression & future-proofing verification suite for De-AI Audio Master.
 
 Runs standalone with zero external audio files (synthesizes realistic multi-stem fixtures for
-electronic, rock, hiphop, and acoustic), plus optional --real-root check against local reference
-track folders containing original.wav + stems/.
+electronic, vocal-dance, rock, hiphop, and acoustic), plus optional --real-root check against
+local reference track folders containing original.wav + stems/.
 
 Usage:
   python3 tests/test_regression.py
@@ -46,7 +46,7 @@ def _pulsed_envelope(n, sr, hz, duty=0.25):
 
 
 def make_synthetic_fixture(archetype, sr=48000, dur_s=8.0, seed=42):
-    """Build deterministic multi-stem + stereo mix fixtures for each of the 4 archetypes."""
+    """Build deterministic multi-stem + stereo mix fixtures for each of the 5 archetypes."""
     rng = np.random.default_rng(seed)
     n = int(round(sr * dur_s))
     stems = {}
@@ -57,6 +57,13 @@ def make_synthetic_fixture(archetype, sr=48000, dur_s=8.0, seed=42):
         stems["3 Bass.wav"] = _band_noise(rng, n, sr, 40, 180, -22.0, 0.05)
         stems["7 Synth.wav"] = _band_noise(rng, n, sr, 250, 12000, -21.0, 0.65)
         stems["4 Keyboard.wav"] = _band_noise(rng, n, sr, 200, 6000, -28.0, 0.45)
+    elif archetype == "vocal-dance":
+        stems["0 Lead Vocals.wav"] = _band_noise(rng, n, sr, 280, 11000, -22.0, 0.14) * _pulsed_envelope(n, sr, 1.8, 0.42)
+        stems["1 Backing Vocals.wav"] = _band_noise(rng, n, sr, 350, 10000, -27.5, 0.35) * _pulsed_envelope(n, sr, 1.8, 0.45)
+        stems["2 Drums.wav"] = _band_noise(rng, n, sr, 45, 11500, -22.5, 0.18) * _pulsed_envelope(n, sr, 2.1, 0.18)
+        stems["3 Bass.wav"] = _band_noise(rng, n, sr, 40, 190, -23.0, 0.05)
+        stems["7 Synth.wav"] = _band_noise(rng, n, sr, 240, 11500, -25.0, 0.60)
+        stems["4 Keyboard.wav"] = _band_noise(rng, n, sr, 200, 6500, -29.0, 0.45)
     elif archetype == "rock":
         stems["0 Lead Vocals.wav"] = _band_noise(rng, n, sr, 250, 10000, -22.0, 0.12) * _pulsed_envelope(n, sr, 1.8, 0.40)
         stems["2 Drums.wav"] = _band_noise(rng, n, sr, 50, 12000, -20.5, 0.25) * _pulsed_envelope(n, sr, 2.2, 0.22)
@@ -97,9 +104,9 @@ def verify_wav_header_44_bytes(wav_path):
 
 
 def run_synthetic_suite():
-    print("=== Running 4-Archetype Synthetic Regression Suite ===")
+    print("=== Running 5-Archetype Synthetic Regression Suite ===")
     with tempfile.TemporaryDirectory(prefix="deai_reg_") as tmp:
-        for idx, arch in enumerate(("electronic", "rock", "hiphop", "acoustic")):
+        for idx, arch in enumerate(("electronic", "vocal-dance", "rock", "hiphop", "acoustic")):
             orig, stems, sr = make_synthetic_fixture(arch, seed=100 + idx)
             got = cam.detect_profile_from_stems(stems, sr=sr, orig=orig)
             assert got == arch, f"Stem auto-detect failed for {arch}: got {got}"
@@ -120,6 +127,7 @@ def run_synthetic_suite():
                 profile="auto",
                 oversample=4,
                 mode="full",
+                also_mp3=(arch == "vocal-dance"),
                 force_python_lufs=True,
                 seed=2026 + idx,
             )
@@ -128,21 +136,31 @@ def run_synthetic_suite():
             assert abs(res["proc_lufs"] - res["orig_lufs"]) <= 0.4, f"LUFS drift in {arch}: {res['orig_lufs']} -> {res['proc_lufs']}"
             assert res["proc_tp_dbtp"] <= -1.0, f"True peak > -1.0 dBTP in {arch}: {res['proc_tp_dbtp']}"
             verify_wav_header_44_bytes(res["output_wav"])
+            if arch == "vocal-dance" and cam._HAS_FFMPEG:
+                assert res.get("mp3_path") and os.path.isfile(res["mp3_path"]), "Expected clean MP3 output for vocal-dance"
 
             # Verify stereo-only fallback runs cleanly without error
             st_prof = cam.detect_profile_from_stereo(orig, sr=sr)
             assert st_prof in ("electronic", "rock", "hiphop", "acoustic")
-            print(f"[PASS] {arch:10s} | stem-auto={got:10s} | stereo-auto={st_prof:10s} | LUFS {res['orig_lufs']}->{res['proc_lufs']} | TP {res['proc_tp_dbtp']} dBTP | 44B 24-bit OK")
+            print(f"[PASS] {arch:12s} | stem-auto={got:12s} | stereo-auto={st_prof:10s} | LUFS {res['orig_lufs']}->{res['proc_lufs']} | TP {res['proc_tp_dbtp']} dBTP | 44B 24-bit OK")
 
-    print("ALL 4 SYNTHETIC ARCHETYPE TESTS PASSED!")
+    print("ALL 5 SYNTHETIC ARCHETYPE TESTS PASSED!")
 
 
 def run_real_tracks_check(real_root):
     print(f"\n=== Checking Real Reference Tracks in {real_root} ===")
-    expected = {
+    expected_stem = {
+        "every_ordinary_thing": "hiphop",
+        "falling_into_you": "rock",
+        "go_around_again": "vocal-dance",
+        "go_around_again_orig": "vocal-dance",
+        "session": "electronic",
+    }
+    expected_stereo = {
         "every_ordinary_thing": "hiphop",
         "falling_into_you": "rock",
         "go_around_again": "electronic",
+        "go_around_again_orig": "electronic",
         "session": "electronic",
     }
     checked = 0
@@ -157,19 +175,20 @@ def run_real_tracks_check(real_root):
                 stems[os.path.basename(f)] = x
         got_stem = cam.detect_profile_from_stems(stems, sr=sr, orig=orig) if stems else None
         got_stereo = cam.detect_profile_from_stereo(orig, sr=sr)
-        exp = expected.get(track)
-        print(f"  {track:24s} | stem-auto={str(got_stem):10s} | stereo-auto={got_stereo:10s} | expected={exp}")
-        if exp:
-            if got_stem is not None:
-                assert got_stem == exp, f"Real stem auto-detect mismatch on {track}: {got_stem} != {exp}"
-            assert got_stereo == exp, f"Real stereo-only auto-detect mismatch on {track}: {got_stereo} != {exp}"
+        exp_s = expected_stem.get(track)
+        exp_st = expected_stereo.get(track)
+        print(f"  {track:24s} | stem-auto={str(got_stem):12s} (exp={exp_s}) | stereo-auto={got_stereo:10s} (exp={exp_st})")
+        if exp_s and got_stem is not None:
+            assert got_stem == exp_s, f"Real stem auto-detect mismatch on {track}: {got_stem} != {exp_s}"
+        if exp_st:
+            assert got_stereo == exp_st, f"Real stereo-only auto-detect mismatch on {track}: {got_stereo} != {exp_st}"
         checked += 1
     assert checked > 0, f"No reference tracks found under {real_root}"
     print(f"ALL {checked} REAL REFERENCE TRACKS MATCHED (BOTH STEM AND STEREO-ONLY AUTO-DETECT)!")
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Run De-AI Audio Master 4-archetype regression tests")
+    ap = argparse.ArgumentParser(description="Run De-AI Audio Master 5-archetype regression tests")
     ap.add_argument("--real-root", default=None, help="Optional folder of real reference tracks (<track>/original.wav + stems/)")
     args = ap.parse_args()
     run_synthetic_suite()

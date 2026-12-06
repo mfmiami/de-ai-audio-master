@@ -104,6 +104,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <select id="profile">
           <option value="auto" selected>Auto (detect from stems or stereo mix)</option>
           <option value="electronic">Electronic / Synth</option>
+          <option value="vocal-dance">Vocal Dance / Pop-EDM (Vocals + Drums + Bass + Synth)</option>
           <option value="rock">Rock / Guitar Band (Vocals + Drums + Guitar + Bass)</option>
           <option value="hiphop">Hip-Hop / R&amp;B / Vocal-Drum (Vocals + Drums + Bass + Sample)</option>
           <option value="acoustic">Acoustic / Jazz / Classical (Unplugged &amp; Pitch-True)</option>
@@ -115,7 +116,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       </div>
       <div>
         <label>Varispeed % (blank = profile default)</label>
-        <input id="varispeed" type="number" step="0.05" placeholder="0 (elec/acoust) / +1.15 (rock) / +1.10 (hiphop)">
+        <input id="varispeed" type="number" step="0.05" placeholder="0 (elec/acoust) / +1.35 (vocal-dance) / +1.15 (rock) / +1.10 (hiphop)">
       </div>
       <div>
         <label>BPM (blank = auto)</label>
@@ -129,6 +130,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
     <div style="margin-top:12px;">
       <label class="check"><input id="float32" type="checkbox"> Also export 32-bit float archive</label>
+      <label class="check"><input id="alsoMp3" type="checkbox"> Also export metadata-free 320 kbps MP3</label>
       <label class="check"><input id="skipStem" type="checkbox"> Skip stem re-amp (ablation)</label>
       <label class="check"><input id="skipMix" type="checkbox"> Skip full-mix cleanup (ablation)</label>
     </div>
@@ -229,6 +231,7 @@ async function runMode(mode) {
       bpm: document.getElementById("bpm").value ? parseFloat(document.getElementById("bpm").value) : null,
       audition_ranges: document.getElementById("ranges").value.trim() || "auto",
       also_float32: document.getElementById("float32").checked,
+      also_mp3: document.getElementById("alsoMp3").checked,
       skip_stem_reamp: document.getElementById("skipStem").checked,
       skip_mix_cleanup: document.getElementById("skipMix").checked,
     };
@@ -272,6 +275,16 @@ function renderResult(data) {
     a2.href = "/api/file?job=" + encodeURIComponent(jobId) + "&name=" + encodeURIComponent(data.float32_name) + "&download=1";
     a2.textContent = "Download 32-bit Float";
     dl.appendChild(a2);
+  }
+
+  if (data.mp3_name) {
+    const a3 = document.createElement("a");
+    a3.className = "dl";
+    a3.style.background = "var(--accent)";
+    a3.style.color = "#fff";
+    a3.href = "/api/file?job=" + encodeURIComponent(jobId) + "&name=" + encodeURIComponent(data.mp3_name) + "&download=1";
+    a3.textContent = "Download 320 kbps MP3";
+    dl.appendChild(a3);
   }
 
   const jumps = document.getElementById("jumpBtns");
@@ -369,8 +382,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "File not found"}, 404)
                 return
             size = os.path.getsize(path)
+            ctype = "audio/mpeg" if name.lower().endswith(".mp3") else "audio/wav"
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(size))
             if dl:
                 self.send_header("Content-Disposition", f'attachment; filename="{name}"')
@@ -450,11 +464,13 @@ class Handler(BaseHTTPRequestHandler):
                         skip_stem_reamp=bool(body.get("skip_stem_reamp", False)),
                         skip_mix_cleanup=bool(body.get("skip_mix_cleanup", False)),
                         also_float32=bool(body.get("also_float32", False)),
+                        also_mp3=bool(body.get("also_mp3", False)),
                     )
                 self._send_json({
                     "result": res,
                     "output_name": os.path.basename(res["output_wav"]),
                     "float32_name": os.path.basename(res["float32_wav"]) if res.get("float32_wav") else None,
+                    "mp3_name": os.path.basename(res["mp3_path"]) if res.get("mp3_path") else None,
                     "log": buf.getvalue(),
                 })
             except Exception as exc:

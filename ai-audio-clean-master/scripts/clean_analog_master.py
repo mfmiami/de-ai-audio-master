@@ -8,12 +8,13 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.5): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.6): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
-Supports four Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
+Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
 with automatic stem-based AND stereo-only auto-routing, per-stem energy-adaptive drive scaling,
-elliptical sub-bass mono tightening, M/S stereo bloom, and an 8x soft-knee true-peak ceiling:
+elliptical sub-bass mono tightening, M/S stereo bloom, an 8x soft-knee true-peak ceiling, and
+optional metadata-free 320 kbps MP3 export:
 
 - electronic (synth-led: EDM, House, Techno, Synthpop, Trance, Ambient):
   1. 87.5%-overlap exact additive 2-way Wiener stem split (vocal-guarded 1.4x, sub-90 Hz protected)
@@ -24,6 +25,17 @@ elliptical sub-bass mono tightening, M/S stereo bloom, and an 8x soft-knee true-
      sub-mono + M/S width bloom (+0.75 dB Side >350 Hz), 8x M/S Class-A sheen, 2049-tap linear-phase
      mastering contour (+0.45 dB @ 55 Hz, -0.55 dB @ 240 Hz, +0.30 dB @ 9.5 kHz), 1.2% console
      crosstalk, and 24-bit 1-LSB TPDF clean 44-byte WAV export.
+
+- vocal-dance (vocal-led electronic: Progressive House, Vocal EDM, Dance-Pop, Electropop, Melodic Bass):
+  1. 87.5%-overlap exact additive 4-way Wiener partition (Vocals + Drums + Bass + Synth/Melodic)
+  2. Energy-adaptive per-stem 8x studio chains (U47/Neve dynamic de-ess + plate vocals, sub-95
+     protected parallel tape drums + tight room, 4.5 kHz LP bass growl, and lush 8x Class-A +
+     Lanczos-6 BBD stereo chorus + warm BPM delay on synths/keys)
+  3. Full-mix vocal-dance chain: 4097-tap comb FIR (<=3.0 dB), 8x analog HF regeneration above
+     10.2 kHz (open to 21.4 kHz, zero raw 6.8 kHz boost), 5-stage allpass, 3.8% tight room glue,
+     sub-friendly 3-band bus glue, +0.55 dB @ 55 Hz / -1.05 dB @ 185 Hz clean contour, +1.35%
+     tape varispeed + stereo-linked Lanczos-8 pocket, elliptical <95 Hz sub-mono + M/S bloom,
+     8x M/S Class-A sheen, 1.8% console crosstalk, and 24-bit TPDF export.
 
 - rock (guitar/band-led: Rock, Metal, Indie, Punk, Country, Acoustic Guitar Band):
   1. 87.5%-overlap exact additive 4-way Wiener partition (Vocals + Drums + Guitar + Bass/Rest)
@@ -174,6 +186,23 @@ def write_wav_24bit_tpdf(path, x_float64, sr, seed=9999):
     sf.write(path, y, sr, subtype="PCM_24")
 
 
+def write_clean_mp3(wav_path, mp3_path, bitrate="320k"):
+    """Encode a metadata-free MP3 from a rendered WAV using ffmpeg (if installed)."""
+    if not _HAS_FFMPEG:
+        print("Warning: ffmpeg not found; skipping --mp3 export.")
+        return None
+    cmd = [
+        "ffmpeg", "-y", "-v", "error", "-i", wav_path,
+        "-map_metadata", "-1", "-id3v2_version", "0",
+        "-c:a", "libmp3lame", "-b:a", bitrate, mp3_path,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        print(f"Warning: ffmpeg MP3 encode failed: {proc.stderr.strip()}")
+        return None
+    return mp3_path
+
+
 def _dyadic_fft_bpm(seg, sr, rate=200.0, bpm_lo=85.0, bpm_hi=170.0):
     """Dyadic FFT tempogram (scores 0.5x + 1x + 2x + 4x beat harmonics to resist subharmonic traps)."""
     hop = max(1, int(round(sr / rate)))
@@ -259,11 +288,13 @@ def detect_profile_from_stereo(orig, sr=48000):
 def detect_profile_from_stems(stems, sr=48000, orig=None):
     """
     Auto-detect the acoustic/stem-dominance archetype from stems (or stereo fallback):
-      - 'acoustic':   Unplugged / orchestral / jazz / piano-vocal (quiet drums & synth)
-      - 'rock':       Guitar-led live band (Rock, Metal, Indie, Punk, Country, Acoustic Band)
-      - 'hiphop':     Vocal/Drum/Bass-led mix where 2-16 kHz is dominated by Vocals+Drums over Synth
-                      (Hip-Hop, Trap, R&B, Vocal Pop, Soul, Funk, Afrobeats, Reggaeton)
-      - 'electronic': Synth-led mix (EDM, House, Techno, Trance, Synthpop, Ambient, Future Bass)
+      - 'acoustic':    Unplugged / orchestral / jazz / piano-vocal (quiet drums & synth)
+      - 'rock':        Guitar-led live band (Rock, Metal, Indie, Punk, Country, Acoustic Band)
+      - 'hiphop':      Vocal/Drum/Bass-led mix where 2-16 kHz is dominated by Vocals+Drums over Synth
+                       (Hip-Hop, Trap, R&B, Vocal Pop, Soul, Funk, Afrobeats, Reggaeton)
+      - 'vocal-dance': Vocal-led electronic mix where Vocals carry stronger energy than Synth/Keys
+                       while Synth/Keys remain active (Progressive House, Vocal EDM, Dance-Pop, Electropop)
+      - 'electronic':  Synth-led mix (EDM, House, Techno, Trance, Synthpop, Ambient, Future Bass)
     """
     if not stems:
         return detect_profile_from_stereo(orig, sr=sr) if orig is not None else "electronic"
@@ -314,6 +345,11 @@ def detect_profile_from_stems(stems, sr=48000, orig=None):
         or (syn_db < -31.0 and band_hi_db >= syn_hi_db + 12.0 and band_db >= syn_db + 8.0)
     ):
         return "hiphop"
+
+    vox_db = group_rms_db(("vocal", "vox"))
+    vox_hi_db = group_rms_db(("vocal", "vox"), high_band=True)
+    if vox_db > -30.0 and vox_db >= elec_db and vox_hi_db >= elec_hi_db + 3.0 and band_db >= elec_db + 2.8:
+        return "vocal-dance"
     return "electronic"
 
 
@@ -950,6 +986,65 @@ def reamp_stems_hiphop(orig, sr, stems, os_factor=8):
     return v_proc + d_proc + b_proc + m_proc
 
 
+def vocal_dance_melodic_chain(xm, sr, bpm, os_factor=8, scale=1.0):
+    """Lush vocal-dance synth/keys re-amp: 8x Class-A warmth + Lanczos-6 BBD stereo chorus + warm BPM delay."""
+    y = oversampled_class_a_sat(
+        xm, sr, drive=1.0 + 0.68 * scale, asym=0.042, wet=min(0.42, 0.34 * scale),
+        hp_protect_hz=115.0, ms_mode=True, os_factor=os_factor
+    )
+    y = time_domain_bbd_chorus_hq(
+        y, sr, hp_hz=720.0, base_ms=6.2, depth_ms=1.7, rate_hz=0.34,
+        wet=min(0.16, 0.13 * scale), a_lz=6, lp_cap=14500.0
+    )
+    delay_s = (60.0 / max(bpm, 60.0)) * 0.5
+    dL = int(round(delay_s * sr))
+    dR = int(round(delay_s * 1.025 * sr))
+    fb = signal.sosfiltfilt(signal.butter(2, [300.0, min(6800.0, sr * 0.42)], btype="bandpass", fs=sr, output="sos"), y, axis=0)
+    wet_d = np.zeros_like(y)
+    if dL < len(y):
+        wet_d[dL:, 0] = fb[:-dL, 1]
+    if dR < len(y):
+        wet_d[dR:, 1] = fb[:-dR, 0]
+    return y + 0.035 * wet_d
+
+
+def reamp_stems_vocal_dance(orig, sr, stems, bpm, os_factor=8):
+    """Vocal-dance 4-way Wiener partition + energy-adaptive 8x per-stem chains (Vocals, Drums, Bass, Synth/Melodic)."""
+    xv, xd, xb, xm = split_4way_hiphop_wiener(orig, sr, stems)
+
+    if np.std(xv) > 1e-6:
+        sv = adaptive_stem_scale(xv, orig, ref_rel_db=-5.5)
+        v_proc = u47_rock_vocal_chain(xv, sr, os_factor=os_factor, scale=sv)
+        v_proc *= np.sqrt(np.mean(xv ** 2)) / (np.sqrt(np.mean(v_proc ** 2)) + 1e-12)
+    else:
+        v_proc = xv
+
+    if np.std(xd) > 1e-6:
+        sd = adaptive_stem_scale(xd, orig, ref_rel_db=-4.0)
+        d_proc = hiphop_drum_chain(xd, sr, os_factor=os_factor, scale=sd)
+        room_d = make_diffused_stereo_ir(sr, rt60_s=0.22, predelay_ms=9.0, hp_hz=260.0, lp_hz=9200.0, seed=205)
+        d_proc = apply_stereo_ir(d_proc, room_d, wet=0.022 * sd)
+        d_proc *= np.sqrt(np.mean(xd ** 2)) / (np.sqrt(np.mean(d_proc ** 2)) + 1e-12)
+    else:
+        d_proc = xd
+
+    if np.std(xb) > 1e-6:
+        sb = adaptive_stem_scale(xb, orig, ref_rel_db=-9.0)
+        b_proc = hiphop_bass_chain(xb, sr, os_factor=os_factor, scale=sb)
+        b_proc *= np.sqrt(np.mean(xb ** 2)) / (np.sqrt(np.mean(b_proc ** 2)) + 1e-12)
+    else:
+        b_proc = xb
+
+    if np.std(xm) > 1e-6:
+        sm = adaptive_stem_scale(xm, orig, ref_rel_db=-7.5)
+        m_proc = vocal_dance_melodic_chain(xm, sr, bpm, os_factor=os_factor, scale=sm)
+        m_proc *= np.sqrt(np.mean(xm ** 2)) / (np.sqrt(np.mean(m_proc ** 2)) + 1e-12)
+    else:
+        m_proc = xm
+
+    return v_proc + d_proc + b_proc + m_proc
+
+
 def acoustic_vocal_chain(xv, sr, os_factor=8, scale=1.0):
     """Intimate acoustic/jazz vocal chain: gentle de-ess + ribbon/tube condenser warmth + wooden room."""
     sos_sib = signal.butter(3, [6800.0, min(11500.0, sr * 0.44)], btype="bandpass", fs=sr, output="sos")
@@ -1447,6 +1542,96 @@ def apply_full_mix_cleanup_hiphop(x, sr, comb_firs, varispeed_pct=1.10, os_facto
     return y
 
 
+def vocal_dance_hf_regenerate(x, sr, xover_hz=10200.0, air_mix=0.94, os_factor=8):
+    """8x-oversampled vocal-dance tape rolloff at 10.2 kHz + alias-free 2nd/3rd-order analog air up to 21.4 kHz."""
+    nyq = sr / 2.0
+    if nyq < xover_hz + 3000.0:
+        return x
+    N = len(x)
+    x_tape = signal.sosfiltfilt(signal.butter(4, xover_hz, btype="lowpass", fs=sr, output="sos"), x, axis=0)
+    x_base = 0.90 * x_tape + 0.10 * x
+
+    src = signal.sosfiltfilt(signal.butter(4, [4500.0, xover_hz - 200.0], btype="bandpass", fs=sr, output="sos"), x_tape, axis=0)
+    harm = np.empty_like(x)
+    blk, pad = 262144, 1024
+    for s0 in range(0, N, blk):
+        s1 = min(N, s0 + blk)
+        a, b = max(0, s0 - pad), min(N, s1 + pad)
+        seg = src[a:b]
+        rms = max(float(np.sqrt(np.mean(seg ** 2))), 1e-6)
+        o0 = s0 - a
+        for ch in range(2):
+            u = signal.resample_poly(seg[:, ch] / rms, os_factor, 1)
+            exc = (np.sqrt(u * u + 0.10) - math.sqrt(0.10)) + 0.24 * np.tanh(1.85 * u)
+            dn = signal.resample_poly(exc, 1, os_factor)[:len(seg)] * rms
+            harm[s0:s1, ch] = dn[o0:o0 + (s1 - s0)]
+
+    out_lp = min(21400.0, nyq - 1400.0)
+    harm = signal.sosfiltfilt(signal.butter(4, [xover_hz, out_lp], btype="bandpass", fs=sr, output="sos"), harm, axis=0)
+    harm_warm = signal.sosfiltfilt(signal.butter(1, min(17500.0, nyq - 3500.0), btype="lowpass", fs=sr, output="sos"), harm, axis=0)
+    harm = 0.55 * harm_warm + 0.45 * harm
+
+    env_sq = signal.sosfiltfilt(signal.butter(2, 28.0, btype="lowpass", fs=sr, output="sos"), np.mean(src ** 2, axis=1))
+    env = np.sqrt(np.maximum(env_sq, 0.0))
+    ref_e = float(np.percentile(env, 75)) + 1e-9
+    gate = np.clip(env / (ref_e * 0.14), 0.0, 1.0)[:, None]
+
+    orig_hi = signal.sosfiltfilt(signal.butter(4, [xover_hz, min(18500.0, nyq - 1500.0)], btype="bandpass", fs=sr, output="sos"), x, axis=0)
+    orig_hi_rms = float(np.sqrt(np.mean(orig_hi ** 2))) + 1e-9
+    harm_g = harm * gate
+    harm_rms = float(np.sqrt(np.mean(harm_g ** 2))) + 1e-9
+    return x_base + harm_g * (orig_hi_rms / harm_rms) * air_mix
+
+
+def vocal_dance_multiband_glue(x, sr):
+    """Sub-friendly 3-band vocal-dance analog bus glue (1.45:1 sub, 1.85:1 mid, 1.85:1 hi)."""
+    b_lo = signal.sosfiltfilt(signal.butter(4, 185.0, btype="lowpass", fs=sr, output="sos"), x, axis=0)
+    b_hi = signal.sosfiltfilt(signal.butter(4, 3400.0, btype="highpass", fs=sr, output="sos"), x, axis=0)
+    b_mid = x - b_lo - b_hi
+
+    def comp_band(sig, lp_hz, ratio, max_gr_db, pct):
+        m = 0.5 * (sig[:, 0] + sig[:, 1])
+        env = np.sqrt(np.maximum(signal.sosfilt(signal.butter(2, lp_hz, btype="lowpass", fs=sr, output="sos"), m ** 2), 1e-12))
+        thr = float(np.percentile(env, pct)) + 1e-6
+        g = np.clip(np.maximum(env / thr, 1.0) ** (1.0 / ratio - 1.0), 10.0 ** (-max_gr_db / 20.0), 1.0)
+        g = signal.sosfilt(signal.butter(2, lp_hz * 1.6, btype="lowpass", fs=sr, output="sos"), g)
+        return sig * g[:, None]
+
+    return comp_band(b_lo, 6.0, 1.45, 1.0, 74) + comp_band(b_mid, 9.0, 1.85, 1.8, 66) + comp_band(b_hi, 13.0, 1.85, 1.8, 70)
+
+
+def apply_full_mix_cleanup_vocal_dance(x, sr, comb_firs, varispeed_pct=1.35, os_factor=8, seed=2026):
+    y = apply_linear_phase_fir(x, comb_firs)
+    y = vocal_dance_hf_regenerate(y, sr, xover_hz=10200.0, air_mix=0.94, os_factor=os_factor)
+    y = analog_allpass_cascade(
+        y, sr,
+        freqs_L=(3100.0, 5400.0, 8200.0, 11700.0, 15400.0),
+        freqs_R=(3450.0, 5950.0, 8950.0, 12550.0, 16300.0),
+        q=0.72
+    )
+    y = time_domain_slow_mastering_breath(y, sr, max_db=0.45, seed=seed)
+    live_ir = make_diffused_stereo_ir(sr, rt60_s=0.16, predelay_ms=5.5, hp_hz=280.0, lp_hz=10400.0, seed=303)
+    y = apply_stereo_ir(y, live_ir, wet=0.038)
+    y = vocal_dance_multiband_glue(y, sr)
+    y = peaking_eq(y, sr, 55.0, 0.85, +0.55)
+    y = peaking_eq(y, sr, 185.0, 1.0, -1.05)
+    y = stereo_linked_lanczos8_timing_breath(
+        y, sr, varispeed_pct=varispeed_pct, phrase_pct=0.75, bar_pct=0.45, seed=seed + 5145
+    )
+    y = elliptical_sub_mono_and_ms_bloom(y, sr, sub_hz=95.0, side_lift_db=0.75, bloom_hp_hz=320.0)
+    y = oversampled_class_a_sat(y, sr, drive=1.28, asym=0.020, wet=0.14, hp_protect_hz=115.0, ms_mode=True, os_factor=os_factor)
+    y = np.stack([0.982 * y[:, 0] + 0.018 * y[:, 1], 0.982 * y[:, 1] + 0.018 * y[:, 0]], axis=1)
+    rng = np.random.default_rng(seed + 6650)
+    N = len(y)
+    for ch in range(2):
+        w = rng.standard_normal(N)
+        b_lp, a_lp = signal.butter(1, 3500.0, btype="lowpass", fs=sr)
+        pink = signal.lfilter(b_lp, a_lp, w)
+        pink *= (10.0 ** (-80.0 / 20.0)) / (np.sqrt(np.mean(pink ** 2)) + 1e-12)
+        y[:, ch] += pink
+    return y
+
+
 def acoustic_gentle_glue(x, sr):
     """Ultra-gentle 3-band dynamic preservation for jazz, classical, and acoustic tracks (<=0.9 dB GR)."""
     b_lo = signal.sosfiltfilt(signal.butter(4, 180.0, btype="lowpass", fs=sr, output="sos"), x, axis=0)
@@ -1565,6 +1750,7 @@ def process_track(
     skip_stem_reamp=False,
     skip_mix_cleanup=False,
     also_float32=False,
+    also_mp3=False,
     force_python_lufs=False,
     seed=2026,
 ):
@@ -1591,14 +1777,20 @@ def process_track(
     else:
         active_profile = profile
         route_src = "explicit"
-    default_vs = {"electronic": 0.0, "rock": 1.15, "hiphop": 1.10, "acoustic": 0.0}.get(active_profile, 0.0)
+    default_vs = {
+        "electronic": 0.0,
+        "vocal-dance": 1.35,
+        "rock": 1.15,
+        "hiphop": 1.10,
+        "acoustic": 0.0,
+    }.get(active_profile, 0.0)
     vs_pct = default_vs if varispeed_pct is None else float(varispeed_pct)
 
     bpm_val = float(bpm) if bpm else estimate_bpm(orig, sr, drums_stereo=drums_stereo)
     cliff_hz, cliff_drop = detect_hf_cliff_hz(orig, sr)
     print(f"   {N/sr:.3f}s, {sr} Hz, stereo, BPM={bpm_val:.1f}, profile={active_profile} ({route_src}, varispeed={vs_pct:+.2f}%), HF cliff={cliff_hz:.0f} Hz (drop {cliff_drop:.1f} dB)")
 
-    max_cut = {"rock": 3.0, "hiphop": 3.0, "acoustic": 2.6}.get(active_profile, 2.4)
+    max_cut = {"vocal-dance": 3.0, "rock": 3.0, "hiphop": 3.0, "acoustic": 2.6}.get(active_profile, 2.4)
     comb_firs = build_linear_phase_comb_fir(orig, sr, max_cut_db=max_cut) if not skip_mix_cleanup else None
 
     if stems is not None and not skip_stem_reamp:
@@ -1608,6 +1800,9 @@ def process_track(
         elif active_profile == "hiphop":
             print(f"2. Running 4-way exact Wiener split + {os_factor}x hip-hop per-stem studio chains (Vocals, Drums, Bass, Melodic)...")
             working = reamp_stems_hiphop(orig, sr, stems, os_factor=os_factor)
+        elif active_profile == "vocal-dance":
+            print(f"2. Running 4-way exact Wiener split + {os_factor}x vocal-dance per-stem studio chains (Vocals, Drums, Bass, Synth/Melodic)...")
+            working = reamp_stems_vocal_dance(orig, sr, stems, bpm_val, os_factor=os_factor)
         elif active_profile == "acoustic":
             print(f"2. Running 4-way exact Wiener split + {os_factor}x acoustic per-stem studio chains (Vocals, Keys/Strings, Acoustic, Bass)...")
             working = reamp_stems_acoustic(orig, sr, stems, os_factor=os_factor)
@@ -1628,6 +1823,8 @@ def process_track(
             return apply_full_mix_cleanup_rock(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
         if active_profile == "hiphop":
             return apply_full_mix_cleanup_hiphop(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
+        if active_profile == "vocal-dance":
+            return apply_full_mix_cleanup_vocal_dance(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
         if active_profile == "acoustic":
             return apply_full_mix_cleanup_acoustic(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
         return apply_full_mix_cleanup_electronic(w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
@@ -1738,6 +1935,10 @@ def process_track(
     if also_float32:
         f32_wav = os.path.join(out_dir, f"{stem_base}-Reference-Analog-Master-32f-{sr//1000}kHz.wav")
         sf.write(f32_wav, proc.astype(np.float32), sr, subtype="FLOAT")
+    mp3_path = None
+    if also_mp3:
+        mp3_cand = os.path.join(out_dir, f"{stem_base}-Reference-Analog-Master-320kbps.mp3")
+        mp3_path = write_clean_mp3(out_wav, mp3_cand, bitrate="320k")
 
     lpm, lrap, tpp = measure_lufs_lra_tp(out_wav, force_python=force_python_lufs)
     os.remove(tmp_o)
@@ -1767,6 +1968,7 @@ def process_track(
         "varispeed_pct": vs_pct,
         "output_wav": out_wav,
         "float32_wav": f32_wav,
+        "mp3_path": mp3_path,
         "spot_checks": spot_files,
         "bpm": bpm_val,
         "lufs_backend": lufs_backend,
@@ -1799,16 +2001,16 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.5): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.6): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
     )
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
-    ap.add_argument("--profile", choices=["auto", "electronic", "rock", "hiphop", "acoustic"], default="auto",
-                    help="DSP profile: 'auto' (default, detects from stems or stereo mix), 'electronic', 'rock', 'hiphop', or 'acoustic'")
+    ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",
+                    help="DSP profile: 'auto' (default, detects from stems or stereo mix), 'electronic', 'vocal-dance', 'rock', 'hiphop', or 'acoustic'")
     ap.add_argument("--target-stem", default="auto",
                     help="Target melodic stem substring for electronic profile ('auto' picks loudest non-core stem)")
     ap.add_argument("--varispeed-pct", type=float, default=None,
-                    help="Optional tape varispeed %% (default: 0.0 electronic/acoustic, +1.15 rock, +1.10 hiphop; pass 0 for exact duration)")
+                    help="Optional tape varispeed %% (default: 0.0 electronic/acoustic, +1.35 vocal-dance, +1.15 rock, +1.10 hiphop; pass 0 for exact duration)")
     ap.add_argument("--oversample", type=int, choices=[4, 8], default=8,
                     help="Internal oversampling factor for saturation & HF regeneration (default: 8 = 384 kHz; use 4 for faster batch runs)")
     ap.add_argument("--bpm", type=float, default=None, help="Track BPM (auto-estimated from Drums/mix if omitted)")
@@ -1818,6 +2020,7 @@ def main():
     ap.add_argument("--skip-stem-reamp", action="store_true", help="Ablation flag: skip stem re-amp pass")
     ap.add_argument("--skip-mix-cleanup", action="store_true", help="Ablation flag: skip full-mix cleanup pass")
     ap.add_argument("--also-float32", action="store_true", help="Also write an archival 32-bit float WAV in full mode")
+    ap.add_argument("--mp3", action="store_true", help="Also encode a metadata-free 320 kbps MP3 in full mode (requires ffmpeg)")
     ap.add_argument("--python-lufs", action="store_true", help="Use built-in pure-Python BS.1770-4 loudness instead of ffmpeg")
     ap.add_argument("--seed", type=int, default=2026, help="Random seed")
     args = ap.parse_args()
@@ -1846,6 +2049,7 @@ def main():
                 skip_stem_reamp=args.skip_stem_reamp,
                 skip_mix_cleanup=args.skip_mix_cleanup,
                 also_float32=args.also_float32,
+                also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
                 seed=args.seed,
             )
@@ -1864,6 +2068,7 @@ def main():
             skip_stem_reamp=args.skip_stem_reamp,
             skip_mix_cleanup=args.skip_mix_cleanup,
             also_float32=args.also_float32,
+            also_mp3=args.mp3,
             force_python_lufs=args.python_lufs,
             seed=args.seed,
         )
