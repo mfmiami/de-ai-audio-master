@@ -139,6 +139,24 @@ def run_synthetic_suite():
             if arch == "vocal-dance" and cam._HAS_FFMPEG:
                 assert res.get("mp3_path") and os.path.isfile(res["mp3_path"]), "Expected clean MP3 output for vocal-dance"
 
+            if arch == "vocal-dance":
+                odir_nl = os.path.join(tdir, "out_nolimiter")
+                res_nl = cam.process_track(
+                    input_path=in_wav,
+                    out_dir=odir_nl,
+                    stems_dir=sdir,
+                    profile="vocal-dance",
+                    oversample=4,
+                    mode="full",
+                    no_limiter=True,
+                    force_python_lufs=True,
+                    seed=2026 + idx,
+                )
+                assert res_nl["no_limiter"] is True, "Expected no_limiter=True in summary"
+                assert not res_nl["any_nan_or_inf"], "NaN/Inf in vocal-dance --no-limiter"
+                verify_wav_header_44_bytes(res_nl["output_wav"])
+                print(f"[PASS] {arch:12s} (--no-limiter) | LUFS {res_nl['orig_lufs']}->{res_nl['proc_lufs']} | TP {res_nl['proc_tp_dbtp']} dBTP | 44B 24-bit OK")
+
             # Verify stereo-only fallback runs cleanly without error
             st_prof = cam.detect_profile_from_stereo(orig, sr=sr)
             assert st_prof in ("electronic", "rock", "hiphop", "acoustic")

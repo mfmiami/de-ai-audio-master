@@ -129,6 +129,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
 
     <div style="margin-top:12px;">
+      <label class="check"><input id="noLimiter" type="checkbox"> No limiter / bus compressor (wide dynamics)</label>
       <label class="check"><input id="float32" type="checkbox"> Also export 32-bit float archive</label>
       <label class="check"><input id="alsoMp3" type="checkbox"> Also export metadata-free 320 kbps MP3</label>
       <label class="check"><input id="skipStem" type="checkbox"> Skip stem re-amp (ablation)</label>
@@ -230,6 +231,7 @@ async function runMode(mode) {
       varispeed_pct: document.getElementById("varispeed").value !== "" ? parseFloat(document.getElementById("varispeed").value) : null,
       bpm: document.getElementById("bpm").value ? parseFloat(document.getElementById("bpm").value) : null,
       audition_ranges: document.getElementById("ranges").value.trim() || "auto",
+      no_limiter: document.getElementById("noLimiter").checked,
       also_float32: document.getElementById("float32").checked,
       also_mp3: document.getElementById("alsoMp3").checked,
       skip_stem_reamp: document.getElementById("skipStem").checked,
@@ -463,6 +465,7 @@ class Handler(BaseHTTPRequestHandler):
                         mode=body.get("mode", "audition"),
                         skip_stem_reamp=bool(body.get("skip_stem_reamp", False)),
                         skip_mix_cleanup=bool(body.get("skip_mix_cleanup", False)),
+                        no_limiter=bool(body.get("no_limiter", False)),
                         also_float32=bool(body.get("also_float32", False)),
                         also_mp3=bool(body.get("also_mp3", False)),
                     )

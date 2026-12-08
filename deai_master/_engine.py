@@ -8,13 +8,14 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.6.1): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.6.2): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
 with automatic stem-based AND stereo-only auto-routing, per-stem energy-adaptive drive scaling,
-elliptical sub-bass mono tightening, M/S stereo bloom, an 8x soft-knee true-peak ceiling, and
-optional metadata-free 320 kbps MP3 export:
+elliptical sub-bass mono tightening, M/S stereo bloom, an optional --no-limiter wide-dynamic
+bypass (skips mix-bus compression and the 8x soft-knee true-peak ceiling), and optional
+metadata-free 320 kbps MP3 export:
 
 - electronic (synth-led: EDM, House, Techno, Synthpop, Trance, Ambient):
   1. 87.5%-overlap exact additive 2-way Wiener stem split (vocal-guarded 1.4x, sub-90 Hz protected)
@@ -35,10 +36,12 @@ optional metadata-free 320 kbps MP3 export:
   3. Full-mix Balanced-HiFi vocal-dance chain: 4097-tap comb FIR (<=2.8 dB), 8x analog HF
      regeneration above 11.2 kHz (82% replace, open to 22.6 kHz), hybrid 5-stage allpass
      (stereo-linked 2.6/4.1 kHz mid + gentle high-band L/R 5.4-14.5 kHz preserving exact mono
-     focus), 2.2% tight studio early-reflection glue, transparent mastering-grade 3-band bus glue
-     (<=0.9 dB GR), wobble-free constant +1.25% tape varispeed (zero LFO vocal warble), elliptical
-     <90 Hz sub-mono + subtle air width, 8x M/S Class-A sheen, 2049-tap linear-phase tonal lock
-     (35 Hz - 16 kHz matched to original), 1.2% console crosstalk, and 24-bit TPDF export.
+     focus), 2.2% tight studio early-reflection glue, true dual-mono 3-band bus glue
+     (<=0.95 dB GR, bypassed when --no-limiter is set), smooth +/-0.40 dB dual-mono analog
+     console EQ tolerances, wobble-free constant +1.25% tape varispeed (zero LFO vocal warble),
+     elliptical <90 Hz sub-mono + subtle air width, dual-mono 8x Class-A output transformers,
+     2049-tap linear-phase tonal lock (35 Hz - 16 kHz matched to original), 1.2% console
+     crosstalk, and 24-bit TPDF export.
 
 - rock (guitar/band-led: Rock, Metal, Indie, Punk, Country, Acoustic Guitar Band):
   1. 87.5%-overlap exact additive 4-way Wiener partition (Vocals + Drums + Guitar + Bass/Rest)
@@ -1451,7 +1454,7 @@ def apply_full_mix_cleanup_electronic(x, x_ref, sr, comb_firs, varispeed_pct=0.0
     return y
 
 
-def apply_full_mix_cleanup_rock(x, sr, comb_firs, varispeed_pct=1.15, os_factor=8, seed=2026):
+def apply_full_mix_cleanup_rock(x, sr, comb_firs, varispeed_pct=1.15, os_factor=8, no_limiter=False, seed=2026):
     y = apply_linear_phase_fir(x, comb_firs)
     y = rock_tape_hf_regenerate(y, sr, xover_hz=10500.0, air_mix=0.84, os_factor=os_factor)
     y = analog_allpass_cascade(y, sr, freqs_L=(3200.0, 5500.0, 8400.0, 11900.0, 15500.0),
@@ -1459,7 +1462,8 @@ def apply_full_mix_cleanup_rock(x, sr, comb_firs, varispeed_pct=1.15, os_factor=
     y = time_domain_slow_mastering_breath(y, sr, max_db=0.45, seed=seed)
     live_ir = make_diffused_stereo_ir(sr, rt60_s=0.18, predelay_ms=6.0, hp_hz=260.0, lp_hz=10500.0, seed=303)
     y = apply_stereo_ir(y, live_ir, wet=0.042)
-    y = multiband_analog_glue(y, sr)
+    if not no_limiter:
+        y = multiband_analog_glue(y, sr)
     y = peaking_eq(y, sr, 180.0, 1.0, -1.1)
     y = stereo_linked_lanczos8_timing_breath(y, sr, varispeed_pct=varispeed_pct, phrase_pct=0.80, bar_pct=0.45, seed=seed + 5145)
     y = elliptical_sub_mono_and_ms_bloom(y, sr, sub_hz=105.0, side_lift_db=0.70, bloom_hp_hz=300.0)
@@ -1557,7 +1561,7 @@ def transparent_oversampled_ceiling(x, sr, ceiling_db=-1.6, knee_db=2.2, os_fact
     return out
 
 
-def apply_full_mix_cleanup_hiphop(x, sr, comb_firs, varispeed_pct=1.10, os_factor=8, seed=2026):
+def apply_full_mix_cleanup_hiphop(x, sr, comb_firs, varispeed_pct=1.10, os_factor=8, no_limiter=False, seed=2026):
     y = apply_linear_phase_fir(x, comb_firs)
     y = hiphop_analog_hf_regenerate(y, sr, xover_hz=10800.0, air_mix=1.22, os_factor=os_factor)
     y = analog_allpass_cascade(y, sr, freqs_L=(3200.0, 5500.0, 8400.0, 11900.0, 15500.0),
@@ -1565,7 +1569,8 @@ def apply_full_mix_cleanup_hiphop(x, sr, comb_firs, varispeed_pct=1.10, os_facto
     y = time_domain_slow_mastering_breath(y, sr, max_db=0.45, seed=seed)
     room_ir = make_diffused_stereo_ir(sr, rt60_s=0.12, predelay_ms=5.0, hp_hz=320.0, lp_hz=10200.0, seed=403)
     y = apply_stereo_ir(y, room_ir, wet=0.024)
-    y = hiphop_multiband_glue(y, sr)
+    if not no_limiter:
+        y = hiphop_multiband_glue(y, sr)
     y = peaking_eq(y, sr, 58.0, 0.85, +1.0)
     y = peaking_eq(y, sr, 190.0, 1.0, -1.0)
     y = peaking_eq(y, sr, 6800.0, 0.75, +1.4)
@@ -1629,20 +1634,69 @@ def vocal_dance_hf_regenerate(x, sr, xover_hz=11200.0, replace_frac=0.82, air_mi
 
 
 def vocal_dance_multiband_glue(x, sr):
-    """Transparent mastering-grade 3-band vocal-dance bus glue (1.25:1 sub, 1.45:1 mid, 1.45:1 hi; <=0.9 dB GR)."""
+    """True dual-mono mastering-grade 3-band bus glue (independent L/R envelopes, <=0.95 dB GR, zero pumping)."""
     b_lo = signal.sosfiltfilt(signal.butter(4, 185.0, btype="lowpass", fs=sr, output="sos"), x, axis=0)
     b_hi = signal.sosfiltfilt(signal.butter(4, 3400.0, btype="highpass", fs=sr, output="sos"), x, axis=0)
     b_mid = x - b_lo - b_hi
 
-    def comp_band(sig, lp_hz, ratio, max_gr_db, pct):
-        m = 0.5 * (sig[:, 0] + sig[:, 1])
-        env = np.sqrt(np.maximum(signal.sosfilt(signal.butter(2, lp_hz, btype="lowpass", fs=sr, output="sos"), m ** 2), 1e-12))
-        thr = float(np.percentile(env, pct)) + 1e-6
-        g = np.clip(np.maximum(env / thr, 1.0) ** (1.0 / ratio - 1.0), 10.0 ** (-max_gr_db / 20.0), 1.0)
-        g = signal.sosfilt(signal.butter(2, lp_hz * 1.6, btype="lowpass", fs=sr, output="sos"), g)
-        return sig * g[:, None]
+    def comp_band_dm(sig, lp_hz, ratio, max_gr_db, pct, ch_offset=0.0):
+        out = np.empty_like(sig)
+        for ch in range(2):
+            s = sig[:, ch]
+            lp = lp_hz * (1.0 + (ch_offset if ch == 0 else -ch_offset))
+            env = np.sqrt(np.maximum(signal.sosfilt(signal.butter(2, lp, btype="lowpass", fs=sr, output="sos"), s ** 2), 1e-12))
+            thr = float(np.percentile(env, pct)) + 1e-6
+            g = np.clip(np.maximum(env / thr, 1.0) ** (1.0 / ratio - 1.0), 10.0 ** (-max_gr_db / 20.0), 1.0)
+            g = signal.sosfilt(signal.butter(2, lp * 1.6, btype="lowpass", fs=sr, output="sos"), g)
+            out[:, ch] = s * g
+        return out
 
-    return comp_band(b_lo, 5.5, 1.25, 0.5, 76) + comp_band(b_mid, 8.5, 1.45, 0.9, 68) + comp_band(b_hi, 12.0, 1.45, 0.9, 72)
+    return (
+        comp_band_dm(b_lo, 5.5, 1.25, 0.55, 76, 0.06)
+        + comp_band_dm(b_mid, 8.5, 1.48, 0.95, 68, 0.08)
+        + comp_band_dm(b_hi, 12.0, 1.48, 0.95, 72, 0.08)
+    )
+
+
+def dual_mono_console_eq_tolerance(x, sr):
+    """Authentic analog mastering console L/R component tolerances (+/-0.40 dB broad Q=0.65 curves, zero comb/fuzz)."""
+    L = x[:, 0:1].copy()
+    R = x[:, 1:2].copy()
+    L = peaking_eq(L, sr, 420.0, 0.65, -0.32)
+    L = peaking_eq(L, sr, 1550.0, 0.65, +0.38)
+    L = peaking_eq(L, sr, 5800.0, 0.65, -0.36)
+    L = peaking_eq(L, sr, 11800.0, 0.65, +0.42)
+
+    R = peaking_eq(R, sr, 420.0, 0.65, +0.32)
+    R = peaking_eq(R, sr, 1550.0, 0.65, -0.38)
+    R = peaking_eq(R, sr, 5800.0, 0.65, +0.36)
+    R = peaking_eq(R, sr, 11800.0, 0.65, -0.42)
+    return np.hstack([L, R])
+
+
+def dual_mono_class_a_sheen(x, sr, os_factor=8):
+    """Dual-mono 8x Class-A output transformers (complementary subtle L/R bias, sub-125 Hz protected, zero fuzz)."""
+    x_lo = signal.sosfiltfilt(signal.butter(4, 125.0, btype="lowpass", fs=sr, output="sos"), x, axis=0)
+    x_hi = x - x_lo
+    out_hi = np.empty_like(x_hi)
+    params = [(1.24, +0.022, 0.14), (1.29, -0.022, 0.14)]
+    blk, pad = 262144, 1024
+    N = len(x_hi)
+    for ch, (drive, asym, wet) in enumerate(params):
+        rms = max(float(np.sqrt(np.mean(x_hi[:, ch] ** 2))), 1e-6)
+        sat_ch = np.empty(N, dtype=np.float64)
+        for s0 in range(0, N, blk):
+            s1 = min(N, s0 + blk)
+            a, b = max(0, s0 - pad), min(N, s1 + pad)
+            seg = x_hi[a:b, ch] / rms
+            u = signal.resample_poly(seg, os_factor, 1)
+            y_u = np.tanh(drive * u + asym * (u * u)) / (drive + 1e-9)
+            dn = signal.resample_poly(y_u, 1, os_factor)[:len(seg)] * rms
+            o0 = s0 - a
+            sat_ch[s0:s1] = dn[o0:o0 + (s1 - s0)]
+        sat_ch *= (rms / (float(np.sqrt(np.mean(sat_ch ** 2))) + 1e-12))
+        out_hi[:, ch] = (1.0 - wet) * x_hi[:, ch] + wet * sat_ch
+    return x_lo + out_hi
 
 
 def linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049):
@@ -1677,7 +1731,7 @@ def linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049):
     return out
 
 
-def apply_full_mix_cleanup_vocal_dance(x, x_ref, sr, comb_firs, varispeed_pct=1.25, os_factor=8, seed=2026):
+def apply_full_mix_cleanup_vocal_dance(x, x_ref, sr, comb_firs, varispeed_pct=1.25, os_factor=8, no_limiter=False, seed=2026):
     y = apply_linear_phase_fir(x, comb_firs)
     y = vocal_dance_hf_regenerate(y, sr, xover_hz=11200.0, replace_frac=0.82, air_mix=1.06, os_factor=os_factor)
     y = analog_allpass_cascade(
@@ -1689,7 +1743,9 @@ def apply_full_mix_cleanup_vocal_dance(x, x_ref, sr, comb_firs, varispeed_pct=1.
     y = time_domain_slow_mastering_breath(y, sr, max_db=0.35, seed=seed)
     live_ir = make_diffused_stereo_ir(sr, rt60_s=0.14, predelay_ms=5.5, hp_hz=380.0, lp_hz=min(8200.0, sr * 0.42), seed=303)
     y = apply_stereo_ir(y, live_ir, wet=0.022)
-    y = vocal_dance_multiband_glue(y, sr)
+    if not no_limiter:
+        y = vocal_dance_multiband_glue(y, sr)
+    y = dual_mono_console_eq_tolerance(y, sr)
     y = stereo_linked_lanczos8_timing_breath(
         y, sr, max_rate=0.0009, varispeed_pct=varispeed_pct, phrase_pct=0.0, bar_pct=0.0, seed=seed + 5145
     )
@@ -1700,7 +1756,7 @@ def apply_full_mix_cleanup_vocal_dance(x, x_ref, sr, comb_firs, varispeed_pct=1.
     S_mid = S - S_sub - S_hi
     S_out = (10.0 ** (-4.5 / 20.0)) * S_sub + S_mid + (10.0 ** (0.55 / 20.0)) * S_hi
     y = np.stack([M + S_out, M - S_out], axis=1)
-    y = oversampled_class_a_sat(y, sr, drive=1.24, asym=0.018, wet=0.12, hp_protect_hz=125.0, ms_mode=True, os_factor=os_factor)
+    y = dual_mono_class_a_sheen(y, sr, os_factor=os_factor)
     y = linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049)
     y = np.stack([0.988 * y[:, 0] + 0.012 * y[:, 1], 0.988 * y[:, 1] + 0.012 * y[:, 0]], axis=1)
     rng = np.random.default_rng(seed + 6650)
@@ -1731,7 +1787,7 @@ def acoustic_gentle_glue(x, sr):
     return comp_band(b_lo, 4.5, 1.35, 0.7, 78) + comp_band(b_mid, 7.0, 1.40, 0.8, 76) + comp_band(b_hi, 11.0, 1.45, 0.9, 78)
 
 
-def apply_full_mix_cleanup_acoustic(x, sr, comb_firs, varispeed_pct=0.0, os_factor=8, seed=2026):
+def apply_full_mix_cleanup_acoustic(x, sr, comb_firs, varispeed_pct=0.0, os_factor=8, no_limiter=False, seed=2026):
     """Unplugged / orchestral / jazz full-mix chain (pitch-true 0.0% default varispeed, natural hall glue)."""
     y = apply_linear_phase_fir(x, comb_firs)
     y = hiphop_analog_hf_regenerate(y, sr, xover_hz=11800.0, air_mix=1.05, os_factor=os_factor)
@@ -1740,7 +1796,8 @@ def apply_full_mix_cleanup_acoustic(x, sr, comb_firs, varispeed_pct=0.0, os_fact
     y = time_domain_slow_mastering_breath(y, sr, max_db=0.38, seed=seed)
     hall_ir = make_diffused_stereo_ir(sr, rt60_s=0.34, predelay_ms=12.0, hp_hz=300.0, lp_hz=9600.0, seed=504)
     y = apply_stereo_ir(y, hall_ir, wet=0.038)
-    y = acoustic_gentle_glue(y, sr)
+    if not no_limiter:
+        y = acoustic_gentle_glue(y, sr)
     y = peaking_eq(y, sr, 210.0, 1.0, -0.6)
     y = peaking_eq(y, sr, 7500.0, 0.8, +0.6)
     y = stereo_linked_lanczos8_timing_breath(
@@ -1831,6 +1888,7 @@ def process_track(
     mode="audition",
     skip_stem_reamp=False,
     skip_mix_cleanup=False,
+    no_limiter=False,
     also_float32=False,
     also_mp3=False,
     force_python_lufs=False,
@@ -1870,7 +1928,8 @@ def process_track(
 
     bpm_val = float(bpm) if bpm else estimate_bpm(orig, sr, drums_stereo=drums_stereo)
     cliff_hz, cliff_drop = detect_hf_cliff_hz(orig, sr)
-    print(f"   {N/sr:.3f}s, {sr} Hz, stereo, BPM={bpm_val:.1f}, profile={active_profile} ({route_src}, varispeed={vs_pct:+.2f}%), HF cliff={cliff_hz:.0f} Hz (drop {cliff_drop:.1f} dB)")
+    lim_tag = ", no-limiter" if no_limiter else ""
+    print(f"   {N/sr:.3f}s, {sr} Hz, stereo, BPM={bpm_val:.1f}, profile={active_profile} ({route_src}, varispeed={vs_pct:+.2f}%{lim_tag}), HF cliff={cliff_hz:.0f} Hz (drop {cliff_drop:.1f} dB)")
 
     max_cut = {"vocal-dance": 2.8, "rock": 3.0, "hiphop": 3.0, "acoustic": 2.6}.get(active_profile, 2.4)
     comb_firs = build_linear_phase_comb_fir(orig, sr, max_cut_db=max_cut) if not skip_mix_cleanup else None
@@ -1902,13 +1961,13 @@ def process_track(
         if skip_mix_cleanup:
             return w_seg.copy()
         if active_profile == "rock":
-            return apply_full_mix_cleanup_rock(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
+            return apply_full_mix_cleanup_rock(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         if active_profile == "hiphop":
-            return apply_full_mix_cleanup_hiphop(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
+            return apply_full_mix_cleanup_hiphop(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         if active_profile == "vocal-dance":
-            return apply_full_mix_cleanup_vocal_dance(w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
+            return apply_full_mix_cleanup_vocal_dance(w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         if active_profile == "acoustic":
-            return apply_full_mix_cleanup_acoustic(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
+            return apply_full_mix_cleanup_acoustic(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         return apply_full_mix_cleanup_electronic(w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
 
     if mode == "audition":
@@ -1935,14 +1994,21 @@ def process_track(
             lo, _, tpo = measure_lufs_lra_tp(tmp_o, force_python=force_python_lufs)
             lp, _, _ = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
             p_seg *= 10.0 ** ((lo - lp) / 20.0)
-            if float(np.max(np.abs(p_seg))) > 0.87:
-                p_seg = transparent_oversampled_ceiling(p_seg, sr, ceiling_db=-1.6, knee_db=2.2, os_factor=os_factor)
-            write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=300 + idx)
-            lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-            if tpp > -1.0:
-                p_seg *= 10.0 ** ((-1.05 - tpp) / 20.0)
-                write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=350 + idx)
+            if no_limiter:
+                pk_seg = float(np.max(np.abs(p_seg)))
+                if pk_seg > 10.0 ** (-0.5 / 20.0):
+                    p_seg *= (10.0 ** (-0.5 / 20.0)) / pk_seg
+                write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=300 + idx)
                 lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
+            else:
+                if float(np.max(np.abs(p_seg))) > 0.87:
+                    p_seg = transparent_oversampled_ceiling(p_seg, sr, ceiling_db=-1.6, knee_db=2.2, os_factor=os_factor)
+                write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=300 + idx)
+                lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
+                if tpp > -1.0:
+                    p_seg *= 10.0 ** ((-1.05 - tpp) / 20.0)
+                    write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=350 + idx)
+                    lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
             os.remove(tmp_o)
             os.remove(tmp_p)
 
@@ -1975,6 +2041,7 @@ def process_track(
             "profile": active_profile,
             "oversample": os_factor,
             "varispeed_pct": vs_pct,
+            "no_limiter": bool(no_limiter),
             "output_wav": out_wav,
             "bpm": bpm_val,
             "lufs_backend": lufs_backend,
@@ -1997,7 +2064,11 @@ def process_track(
     lp, _, _ = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
     proc *= 10.0 ** ((lo - lp) / 20.0)
     pk_lin = float(np.max(np.abs(proc)))
-    if pk_lin > 0.87:
+    if no_limiter:
+        # Pure linear gain only (no bus compressor, no nonlinear peak ceiling); trim only if > -0.5 dBFS
+        if pk_lin > 10.0 ** (-0.5 / 20.0):
+            proc *= (10.0 ** (-0.5 / 20.0)) / pk_lin
+    elif pk_lin > 0.87:
         # Rare phase-rotated transient peak above -1.2 dBFS: shave only the spike cleanly at 8x OS
         # so integrated LUFS stays locked without pulling down the whole mix.
         proc = transparent_oversampled_ceiling(proc, sr, ceiling_db=-1.6, knee_db=2.2, os_factor=os_factor)
@@ -2048,6 +2119,7 @@ def process_track(
         "profile": active_profile,
         "oversample": os_factor,
         "varispeed_pct": vs_pct,
+        "no_limiter": bool(no_limiter),
         "output_wav": out_wav,
         "float32_wav": f32_wav,
         "mp3_path": mp3_path,
@@ -2083,7 +2155,7 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.6): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.6.2): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
     )
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
@@ -2101,6 +2173,7 @@ def main():
     ap.add_argument("--mode", choices=["audition", "full"], default="audition", help="audition (default) or full")
     ap.add_argument("--skip-stem-reamp", action="store_true", help="Ablation flag: skip stem re-amp pass")
     ap.add_argument("--skip-mix-cleanup", action="store_true", help="Ablation flag: skip full-mix cleanup pass")
+    ap.add_argument("--no-limiter", action="store_true", help="Bypass mix-bus compression and final peak safety ceiling (wide dynamics for downstream mastering)")
     ap.add_argument("--also-float32", action="store_true", help="Also write an archival 32-bit float WAV in full mode")
     ap.add_argument("--mp3", action="store_true", help="Also encode a metadata-free 320 kbps MP3 in full mode (requires ffmpeg)")
     ap.add_argument("--python-lufs", action="store_true", help="Use built-in pure-Python BS.1770-4 loudness instead of ffmpeg")
@@ -2130,6 +2203,7 @@ def main():
                 mode=args.mode,
                 skip_stem_reamp=args.skip_stem_reamp,
                 skip_mix_cleanup=args.skip_mix_cleanup,
+                no_limiter=args.no_limiter,
                 also_float32=args.also_float32,
                 also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
@@ -2149,6 +2223,7 @@ def main():
             mode=args.mode,
             skip_stem_reamp=args.skip_stem_reamp,
             skip_mix_cleanup=args.skip_mix_cleanup,
+            no_limiter=args.no_limiter,
             also_float32=args.also_float32,
             also_mp3=args.mp3,
             force_python_lufs=args.python_lufs,
