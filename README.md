@@ -52,6 +52,24 @@ deai-master-ui --open
 
 The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optional stems, profile (`Auto`, `Electronic / Synth`, `Vocal Dance / Pop-EDM`, `Rock / Guitar Band`, `Hip-Hop / R&B / Vocal-Drum`, or `Acoustic / Jazz / Classical`), and optional `No limiter / bus compressor` mode, plays the loudness-matched A/B audition right in the browser with jump buttons for each pair, prints the QA table, and exports the final 24-bit WAV (plus optional 32-bit float WAV and metadata-free 320 kbps MP3).
 
+### Vocal Dance tone and treble controls in v2.7.0
+
+With the default settings, Vocal Dance uses the v2.6.2 whole-track tonal match and high-frequency regeneration. The CLI and local web UI offer two independent options.
+
+| Setting | Effect |
+| --- | --- |
+| `--section-tonal-matching` | Matches the original mix’s local tonal balance with stereo-linked EQ curves blended on a six-second grid. |
+| `--source-aware-treble` (experimental) | Adjusts the amount of high-frequency regeneration using the original mix’s upper-band energy and spectral flatness. |
+
+To use tonal matching alone, run the following command.
+
+```bash
+deai-master --input "mix.wav" --stems-dir "mix Stems" --profile vocal-dance --mode full --section-tonal-matching
+```
+
+Add `--source-aware-treble` for both controls, or use it alone for treble processing.
+The options apply to the Vocal Dance mix bus in audition and full renders, including tracks that auto-route to Vocal Dance in a batch. The render summary records which controls were applied. The export filenames identify the active options so you can compare settings in a single output directory.
+
 ### Profiles (`--profile auto | electronic | vocal-dance | rock | hiphop | acoustic`)
 
 Rather than chasing one-off presets per subgenre, the engine groups music into five 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes with energy-adaptive per-stem drive scaling (`0.80x` to `1.18x`) so hybrid mixes like pop-rock, synth-trap, or vocal progressive house adapt smoothly (pass `--oversample 4` for faster batch CPU runs):
@@ -79,6 +97,7 @@ Run the self-contained 5-archetype regression suite (synthesizes multi-stem fixt
 
 ```bash
 python3 tests/test_regression.py
+python3 tests/test_vocal_dance_options.py
 
 # Optionally also verify stem and stereo-only auto-routing against your own local reference tracks:
 python3 tests/test_regression.py --real-root "/path/to/reference_tracks"

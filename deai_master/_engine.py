@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.6.2): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.7.0): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -1703,20 +1703,33 @@ def linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049):
     """Zero-phase 2049-tap FIR tonal lock matching 35 Hz - 15.8 kHz mono PSD to x_ref (+/-3.5 dB cap)."""
     if len(y) < fir_taps or len(x_ref) < 2048:
         return y
+    h_fir = vocal_dance_tonal_kernel(y, x_ref, sr, fir_taps)
+    out = np.empty_like(y)
+    for ch in range(2):
+        out[:, ch] = signal.fftconvolve(y[:, ch], h_fir, mode="same")
+    return out
+
+
+def vocal_dance_tonal_kernel(y, x_ref, sr, fir_taps, limit_db=3.5, stereo=False):
     n_fft = 8192
     freqs = np.linspace(0.0, sr / 2.0, n_fft // 2 + 1)
     log_f = np.log2(np.maximum(freqs, 20.0))
     anchors = np.array([45.0, 90.0, 175.0, 360.0, 750.0, 1600.0, 3400.0, 6800.0, 11200.0, 14800.0])
 
     nper = min(4096, len(x_ref), len(y))
-    f_w, Pr = signal.welch(0.5 * (x_ref[:, 0] + x_ref[:, 1]), sr, nperseg=nper)
-    _, Pp = signal.welch(0.5 * (y[:, 0] + y[:, 1]), sr, nperseg=nper)
+    if stereo:
+        f_w, Pr = signal.welch(x_ref, sr, nperseg=nper, axis=0)
+        _, Pp = signal.welch(y, sr, nperseg=nper, axis=0)
+        Pr, Pp = Pr.mean(axis=1), Pp.mean(axis=1)
+    else:
+        f_w, Pr = signal.welch(0.5 * (x_ref[:, 0] + x_ref[:, 1]), sr, nperseg=nper)
+        _, Pp = signal.welch(0.5 * (y[:, 0] + y[:, 1]), sr, nperseg=nper)
     d_anc = np.zeros(len(anchors), dtype=np.float64)
     for i, fc in enumerate(anchors):
         m = (f_w >= fc * 0.76) & (f_w <= fc * 1.32)
         if np.any(m):
             raw = 10.0 * np.log10((np.sum(Pr[m]) + 1e-20) / (np.sum(Pp[m]) + 1e-20))
-            d_anc[i] = float(np.clip(raw, -3.5, 3.5))
+            d_anc[i] = float(np.clip(raw, -limit_db, limit_db))
 
     w = np.exp(-0.5 * ((log_f[:, None] - np.log2(anchors)[None, :]) / 0.56) ** 2)
     w /= (np.sum(w, axis=1, keepdims=True) + 1e-8)
@@ -1725,15 +1738,83 @@ def linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049):
     h_full = np.fft.fftshift(np.fft.irfft(H, n=n_fft))
     mid, half = n_fft // 2, fir_taps // 2
     h_fir = h_full[mid - half:mid + half + 1] * signal.windows.blackman(fir_taps)
-    out = np.empty_like(y)
-    for ch in range(2):
-        out[:, ch] = signal.fftconvolve(y[:, ch], h_fir, mode="same")
+    return h_fir
+
+
+def section_tonal_lock(y, ref, sr):
+    """Interpolate local stereo-linked EQs on a six-second grid with convolution halos."""
+    if min(len(y), len(ref)) < 2049:
+        return y.copy()
+    hop = 6 * sr
+    centers = np.unique(np.r_[np.arange(0, len(y), hop), len(y) - 1])
+    out = np.zeros_like(y)
+    ratio = len(ref) / len(y)
+    for i, center in enumerate(centers):
+        left = centers[max(0, i - 1)]
+        right = centers[min(len(centers) - 1, i + 1)]
+        # Keep the analysis window stable even at a partial last hop.
+        a, b = max(0, center - hop), min(len(y), center + hop)
+        rseg = ref[round(a * ratio):round(b * ratio)]
+        rms = float(np.sqrt(np.mean(rseg ** 2))) if len(rseg) else 0.0
+        # Prevent unstable EQ on tails and silence.
+        limit = 3.5 * np.clip((rms - 0.0003) / 0.012, 0.0, 1.0)
+        kernel = vocal_dance_tonal_kernel(y[a:b], rseg, sr, 2049, limit, stereo=True)
+        lo, hi = max(0, left - 1024), min(len(y), right + 1025)
+        filtered = signal.oaconvolve(y[lo:hi], kernel[:, None], mode="same", axes=0)
+        pos = np.arange(left, right + 1)
+        weights = np.where(pos < center, (pos-left) / max(center-left, 1),
+                           (right-pos) / max(right-center, 1))
+        weights[pos == center] = 1.0
+        out[left:right+1] += filtered[left-lo:right-lo+1] * weights[:, None]
     return out
 
 
-def apply_full_mix_cleanup_vocal_dance(x, x_ref, sr, comb_firs, varispeed_pct=1.25, os_factor=8, no_limiter=False, seed=2026):
+def source_air_mix(ref, sr):
+    """Estimate air-band deficit and protect noise-like or sibilant frames."""
+    step = max(256, round(sr * 0.05))
+    nfft = min(4096, step)
+    starts = np.arange(0, len(ref), step)
+    freqs = np.fft.rfftfreq(nfft, 1 / sr)
+    donor = (freqs >= 5500) & (freqs < 10000)
+    air = (freqs >= 14000) & (freqs < min(21000, sr * 0.48))
+    if air.sum() < 2 or donor.sum() < 2:
+        return np.zeros(len(ref))
+    hann = np.hanning(nfft)[:, None]
+    weights = np.zeros(len(starts))
+    for i, start in enumerate(starts):
+        frame = ref[start:start+nfft]
+        if len(frame) < nfft:
+            frame = np.pad(frame, ((0, nfft-len(frame)), (0, 0)))
+        psd = np.mean(np.abs(np.fft.rfft(frame * hann, axis=0)) ** 2, axis=1)
+        donor_power = psd[donor] + 1e-16
+        level = np.mean(donor_power)
+        ratio_db = 10 * np.log10((np.mean(psd[air]) + 1e-16) / level)
+        flatness = np.exp(np.mean(np.log(donor_power))) / level
+        deficit = np.clip((-18.0 - ratio_db) / 18.0, 0, 1)
+        tonal = np.clip((0.65 - flatness) / 0.5, 0, 1)
+        activity = np.clip(level / (np.sum(hann ** 2) * 1e-7), 0, 1)
+        weights[i] = 0.45 * deficit * tonal * activity
+    weights = np.convolve(np.pad(weights, 2, mode="edge"), [1, 2, 3, 2, 1], mode="valid") / 9
+    return np.interp(np.arange(len(ref)), starts + nfft // 2, weights)
+
+
+def reference_aware_air(x, ref, sr, os_factor):
+    mix = source_air_mix(ref, sr)
+    if not np.any(mix):
+        return x
+    enhanced = vocal_dance_hf_regenerate(x, sr, os_factor=os_factor)
+    return x + mix[:, None] * (enhanced - x)
+
+
+def apply_full_mix_cleanup_vocal_dance(
+    x, x_ref, sr, comb_firs, varispeed_pct=1.25, os_factor=8, no_limiter=False,
+    seed=2026, *, section_tonal_matching=False, source_aware_treble=False,
+):
     y = apply_linear_phase_fir(x, comb_firs)
-    y = vocal_dance_hf_regenerate(y, sr, xover_hz=11200.0, replace_frac=0.82, air_mix=1.06, os_factor=os_factor)
+    if source_aware_treble:
+        y = reference_aware_air(y, x_ref, sr, os_factor)
+    else:
+        y = vocal_dance_hf_regenerate(y, sr, xover_hz=11200.0, replace_frac=0.82, air_mix=1.06, os_factor=os_factor)
     y = analog_allpass_cascade(
         y, sr,
         freqs_L=(2600.0, 4100.0, 5400.0, 9100.0, 13600.0),
@@ -1757,7 +1838,10 @@ def apply_full_mix_cleanup_vocal_dance(x, x_ref, sr, comb_firs, varispeed_pct=1.
     S_out = (10.0 ** (-4.5 / 20.0)) * S_sub + S_mid + (10.0 ** (0.55 / 20.0)) * S_hi
     y = np.stack([M + S_out, M - S_out], axis=1)
     y = dual_mono_class_a_sheen(y, sr, os_factor=os_factor)
-    y = linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049)
+    if section_tonal_matching:
+        y = section_tonal_lock(y, x_ref, sr)
+    else:
+        y = linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049)
     y = np.stack([0.988 * y[:, 0] + 0.012 * y[:, 1], 0.988 * y[:, 1] + 0.012 * y[:, 0]], axis=1)
     rng = np.random.default_rng(seed + 6650)
     N = len(y)
@@ -1893,6 +1977,9 @@ def process_track(
     also_mp3=False,
     force_python_lufs=False,
     seed=2026,
+    *,
+    section_tonal_matching=False,
+    source_aware_treble=False,
 ):
     """Core standalone processing entry point usable from CLI, batch mode, or local web UI."""
     os.makedirs(out_dir, exist_ok=True)
@@ -1917,6 +2004,16 @@ def process_track(
     else:
         active_profile = profile
         route_src = "explicit"
+    use_vocal_bus = active_profile == "vocal-dance" and not skip_mix_cleanup
+    section_tonal_matching = bool(section_tonal_matching and use_vocal_bus)
+    source_aware_treble = bool(source_aware_treble and use_vocal_bus)
+    variant = ""
+    if section_tonal_matching:
+        variant += "-Section-Tone"
+    if source_aware_treble:
+        variant += "-Source-Aware-Treble"
+    stem_base += variant
+
     default_vs = {
         "electronic": 0.0,
         "vocal-dance": 1.25,
@@ -1965,7 +2062,11 @@ def process_track(
         if active_profile == "hiphop":
             return apply_full_mix_cleanup_hiphop(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         if active_profile == "vocal-dance":
-            return apply_full_mix_cleanup_vocal_dance(w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
+            return apply_full_mix_cleanup_vocal_dance(
+                w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor,
+                no_limiter=no_limiter, seed=seg_seed, section_tonal_matching=section_tonal_matching,
+                source_aware_treble=source_aware_treble,
+            )
         if active_profile == "acoustic":
             return apply_full_mix_cleanup_acoustic(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         return apply_full_mix_cleanup_electronic(w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, seed=seg_seed)
@@ -1987,8 +2088,8 @@ def process_track(
             w_seg = working[s0:s1]
             p_seg = run_mix_chain(w_seg, o_seg, seed + idx)
 
-            tmp_o = os.path.join(out_dir, f"_tmp_o_{idx}.wav")
-            tmp_p = os.path.join(out_dir, f"_tmp_p_{idx}.wav")
+            tmp_o = os.path.join(out_dir, f"_tmp_o_{idx}{variant}.wav")
+            tmp_p = os.path.join(out_dir, f"_tmp_p_{idx}{variant}.wav")
             write_wav_24bit_tpdf(tmp_o, o_seg, sr, seed=100 + idx)
             write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=200 + idx)
             lo, _, tpo = measure_lufs_lra_tp(tmp_o, force_python=force_python_lufs)
@@ -2042,6 +2143,8 @@ def process_track(
             "oversample": os_factor,
             "varispeed_pct": vs_pct,
             "no_limiter": bool(no_limiter),
+            "section_tonal_matching": section_tonal_matching,
+            "source_aware_treble": source_aware_treble,
             "output_wav": out_wav,
             "bpm": bpm_val,
             "lufs_backend": lufs_backend,
@@ -2056,8 +2159,8 @@ def process_track(
     proc = run_mix_chain(working, orig, seed)
     del working
 
-    tmp_o = os.path.join(out_dir, "_tmp_full_orig.wav")
-    tmp_p = os.path.join(out_dir, "_tmp_full_proc.wav")
+    tmp_o = os.path.join(out_dir, f"_tmp_full_orig{variant}.wav")
+    tmp_p = os.path.join(out_dir, f"_tmp_full_proc{variant}.wav")
     write_wav_24bit_tpdf(tmp_o, orig, sr, seed=11)
     write_wav_24bit_tpdf(tmp_p, proc, sr, seed=22)
     lo, lrao, tpo = measure_lufs_lra_tp(tmp_o, force_python=force_python_lufs)
@@ -2097,7 +2200,7 @@ def process_track(
     os.remove(tmp_o)
     os.remove(tmp_p)
 
-    spot_dir = os.path.join(out_dir, "spot_checks")
+    spot_dir = os.path.join(out_dir, f"spot_checks{variant}")
     os.makedirs(spot_dir, exist_ok=True)
     N_out = len(proc)
     total_s = N_out / sr
@@ -2120,6 +2223,8 @@ def process_track(
         "oversample": os_factor,
         "varispeed_pct": vs_pct,
         "no_limiter": bool(no_limiter),
+        "section_tonal_matching": section_tonal_matching,
+        "source_aware_treble": source_aware_treble,
         "output_wav": out_wav,
         "float32_wav": f32_wav,
         "mp3_path": mp3_path,
@@ -2155,7 +2260,7 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.6.2): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.7.0): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
     )
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
@@ -2173,6 +2278,10 @@ def main():
     ap.add_argument("--mode", choices=["audition", "full"], default="audition", help="audition (default) or full")
     ap.add_argument("--skip-stem-reamp", action="store_true", help="Ablation flag: skip stem re-amp pass")
     ap.add_argument("--skip-mix-cleanup", action="store_true", help="Ablation flag: skip full-mix cleanup pass")
+    ap.add_argument("--section-tonal-matching", action="store_true",
+                    help="Vocal Dance: match tonal balance locally on a six-second grid")
+    ap.add_argument("--source-aware-treble", action="store_true",
+                    help="Vocal Dance: adapt high-frequency regeneration to the original mix (experimental)")
     ap.add_argument("--no-limiter", action="store_true", help="Bypass mix-bus compression and final peak safety ceiling (wide dynamics for downstream mastering)")
     ap.add_argument("--also-float32", action="store_true", help="Also write an archival 32-bit float WAV in full mode")
     ap.add_argument("--mp3", action="store_true", help="Also encode a metadata-free 320 kbps MP3 in full mode (requires ffmpeg)")
@@ -2204,6 +2313,8 @@ def main():
                 skip_stem_reamp=args.skip_stem_reamp,
                 skip_mix_cleanup=args.skip_mix_cleanup,
                 no_limiter=args.no_limiter,
+                section_tonal_matching=args.section_tonal_matching,
+                source_aware_treble=args.source_aware_treble,
                 also_float32=args.also_float32,
                 also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
@@ -2224,6 +2335,8 @@ def main():
             skip_stem_reamp=args.skip_stem_reamp,
             skip_mix_cleanup=args.skip_mix_cleanup,
             no_limiter=args.no_limiter,
+            section_tonal_matching=args.section_tonal_matching,
+            source_aware_treble=args.source_aware_treble,
             also_float32=args.also_float32,
             also_mp3=args.mp3,
             force_python_lufs=args.python_lufs,

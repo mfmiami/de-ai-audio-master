@@ -129,6 +129,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
 
     <div style="margin-top:12px;">
+      <label class="check"><input id="sectionTone" type="checkbox"> Section tonal matching (Vocal Dance)</label>
+      <label class="check"><input id="sourceTreble" type="checkbox"> Source-aware treble (Vocal Dance, experimental)</label>
       <label class="check"><input id="noLimiter" type="checkbox"> No limiter / bus compressor (wide dynamics)</label>
       <label class="check"><input id="float32" type="checkbox"> Also export 32-bit float archive</label>
       <label class="check"><input id="alsoMp3" type="checkbox"> Also export metadata-free 320 kbps MP3</label>
@@ -231,6 +233,8 @@ async function runMode(mode) {
       varispeed_pct: document.getElementById("varispeed").value !== "" ? parseFloat(document.getElementById("varispeed").value) : null,
       bpm: document.getElementById("bpm").value ? parseFloat(document.getElementById("bpm").value) : null,
       audition_ranges: document.getElementById("ranges").value.trim() || "auto",
+      section_tonal_matching: document.getElementById("sectionTone").checked,
+      source_aware_treble: document.getElementById("sourceTreble").checked,
       no_limiter: document.getElementById("noLimiter").checked,
       also_float32: document.getElementById("float32").checked,
       also_mp3: document.getElementById("alsoMp3").checked,
@@ -465,6 +469,8 @@ class Handler(BaseHTTPRequestHandler):
                         mode=body.get("mode", "audition"),
                         skip_stem_reamp=bool(body.get("skip_stem_reamp", False)),
                         skip_mix_cleanup=bool(body.get("skip_mix_cleanup", False)),
+                        section_tonal_matching=bool(body.get("section_tonal_matching", False)),
+                        source_aware_treble=bool(body.get("source_aware_treble", False)),
                         no_limiter=bool(body.get("no_limiter", False)),
                         also_float32=bool(body.get("also_float32", False)),
                         also_mp3=bool(body.get("also_mp3", False)),
