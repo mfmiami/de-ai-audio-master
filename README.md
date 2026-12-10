@@ -52,14 +52,14 @@ deai-master-ui --open
 
 The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optional stems, profile (`Auto`, `Electronic / Synth`, `Vocal Dance / Pop-EDM`, `Rock / Guitar Band`, `Hip-Hop / R&B / Vocal-Drum`, or `Acoustic / Jazz / Classical`), and optional `No limiter / bus compressor` mode, plays the loudness-matched A/B audition right in the browser with jump buttons for each pair, prints the QA table, and exports the final 24-bit WAV (plus optional 32-bit float WAV and metadata-free 320 kbps MP3).
 
-### Vocal Dance tone and treble controls in v2.7.0
+### Vocal Dance tone and treble controls (v2.7.0 / v2.7.1)
 
 With the default settings, Vocal Dance uses the v2.6.2 whole-track tonal match and high-frequency regeneration. The CLI and local web UI offer two independent options.
 
 | Setting | Effect |
 | --- | --- |
-| `--section-tonal-matching` | Matches the original mix’s local tonal balance with stereo-linked EQ curves blended on a six-second grid. |
-| `--source-aware-treble` (experimental) | Adjusts the amount of high-frequency regeneration using the original mix’s upper-band energy and spectral flatness. |
+| `--section-tonal-matching` | Matches the original mix’s local tonal balance with power-normalized (zero-mean) stereo-linked EQ curves blended on a six-second grid (preserving section loudness and bus glue, with aligned audition grid knots). |
+| `--source-aware-treble` (experimental) | Adapts high-frequency regeneration using 50%-overlapping stereo-invariant spectral flatness, sample-rate-invariant Parseval activity gating, and equal-power crossfading above 11.2 kHz. |
 
 To use tonal matching alone, run the following command.
 

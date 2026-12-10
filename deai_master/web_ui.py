@@ -75,6 +75,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
           border: 1px solid var(--border); margin: 3px 4px 0 0; cursor: pointer; background: var(--bg); color: var(--fg); }
   .pill:hover { border-color: var(--accent); }
   .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--fg); margin-right: 14px; }
+  .check.disabled { opacity: 0.45; }
   a.dl { display: inline-block; background: var(--ok); color: #0b1410; text-decoration: none;
          font-weight: 600; padding: 9px 14px; border-radius: 6px; font-size: 14px; }
 </style>
@@ -129,8 +130,8 @@ INDEX_HTML = r"""<!DOCTYPE html>
     </div>
 
     <div style="margin-top:12px;">
-      <label class="check"><input id="sectionTone" type="checkbox"> Section tonal matching (Vocal Dance)</label>
-      <label class="check"><input id="sourceTreble" type="checkbox"> Source-aware treble (Vocal Dance, experimental)</label>
+      <label class="check" id="sectionToneWrap"><input id="sectionTone" type="checkbox"> Section tonal matching (Vocal Dance)</label>
+      <label class="check" id="sourceTrebleWrap"><input id="sourceTreble" type="checkbox"> Source-aware treble (Vocal Dance, experimental)</label>
       <label class="check"><input id="noLimiter" type="checkbox"> No limiter / bus compressor (wide dynamics)</label>
       <label class="check"><input id="float32" type="checkbox"> Also export 32-bit float archive</label>
       <label class="check"><input id="alsoMp3" type="checkbox"> Also export metadata-free 320 kbps MP3</label>
@@ -159,9 +160,25 @@ INDEX_HTML = r"""<!DOCTYPE html>
 let jobId = null;
 const mixInput = document.getElementById("mixFile");
 const stemInput = document.getElementById("stemFiles");
+const profileSelect = document.getElementById("profile");
+const skipMixBox = document.getElementById("skipMix");
+const sectionToneBox = document.getElementById("sectionTone");
+const sourceTrebleBox = document.getElementById("sourceTreble");
 const btnAudition = document.getElementById("btnAudition");
 const btnFull = document.getElementById("btnFull");
 const runStatus = document.getElementById("runStatus");
+
+function syncVocalDanceControls() {
+  const prof = profileSelect.value || "auto";
+  const allow = (prof === "auto" || prof === "vocal-dance") && !skipMixBox.checked;
+  sectionToneBox.disabled = !allow;
+  sourceTrebleBox.disabled = !allow;
+  document.getElementById("sectionToneWrap").classList.toggle("disabled", !allow);
+  document.getElementById("sourceTrebleWrap").classList.toggle("disabled", !allow);
+}
+profileSelect.addEventListener("change", syncVocalDanceControls);
+skipMixBox.addEventListener("change", syncVocalDanceControls);
+syncVocalDanceControls();
 
 function setStatus(msg, cls="") {
   runStatus.className = "status " + cls;
@@ -233,8 +250,8 @@ async function runMode(mode) {
       varispeed_pct: document.getElementById("varispeed").value !== "" ? parseFloat(document.getElementById("varispeed").value) : null,
       bpm: document.getElementById("bpm").value ? parseFloat(document.getElementById("bpm").value) : null,
       audition_ranges: document.getElementById("ranges").value.trim() || "auto",
-      section_tonal_matching: document.getElementById("sectionTone").checked,
-      source_aware_treble: document.getElementById("sourceTreble").checked,
+      section_tonal_matching: !sectionToneBox.disabled && sectionToneBox.checked,
+      source_aware_treble: !sourceTrebleBox.disabled && sourceTrebleBox.checked,
       no_limiter: document.getElementById("noLimiter").checked,
       also_float32: document.getElementById("float32").checked,
       also_mp3: document.getElementById("alsoMp3").checked,
@@ -249,7 +266,15 @@ async function runMode(mode) {
     const d = await r.json();
     if (!r.ok || d.error) throw new Error(d.error || "Processing failed");
     renderResult(d);
-    setStatus("Finished " + mode + " pass in " + d.result.elapsed_s + "s (profile=" + d.result.profile + ", varispeed=" + d.result.varispeed_pct + "%, BPM=" + d.result.bpm + ", " + d.result.lufs_backend + ").", "ok");
+    const activeOpts = [];
+    if (d.result.section_tonal_matching) activeOpts.push("section-tonal-matching");
+    if (d.result.source_aware_treble) activeOpts.push("source-aware-treble");
+    if (d.result.no_limiter) activeOpts.push("no-limiter");
+    const optText = activeOpts.length ? ", options=" + activeOpts.join("+") : "";
+    const ignoredNote = ((payload.section_tonal_matching && !d.result.section_tonal_matching)
+      || (payload.source_aware_treble && !d.result.source_aware_treble))
+      ? " — Vocal Dance options ignored for profile=" + d.result.profile : "";
+    setStatus("Finished " + mode + " pass in " + d.result.elapsed_s + "s (profile=" + d.result.profile + ", varispeed=" + d.result.varispeed_pct + "%, BPM=" + d.result.bpm + optText + ", " + d.result.lufs_backend + ")." + ignoredNote, "ok");
   } catch (e) {
     setStatus(e.message, "err");
   } finally {
