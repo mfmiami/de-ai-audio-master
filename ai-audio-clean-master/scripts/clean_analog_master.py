@@ -152,17 +152,22 @@ def measure_lufs_lra_tp_python(x_stereo, sr):
         else:
             lra = 0.0
 
-    tp_lin = 1e-9
-    chunk = 524288
-    for s0 in range(0, n, chunk):
-        seg = x_stereo[s0:min(n, s0 + chunk)]
-        for ch in range(2):
-            up = signal.resample_poly(seg[:, ch], 4, 1)
-            pk = float(np.max(np.abs(up)))
-            if pk > tp_lin:
-                tp_lin = pk
-    tp_db = 20.0 * math.log10(max(tp_lin, 1e-9))
-    return round(lufs, 1), round(lra, 1), round(tp_db, 1)
+    return round(lufs, 1), round(lra, 1), round(_true_peak_db(x_stereo), 1)
+
+
+def _true_peak_db(audio, factor=4):
+    """Unrounded peak with filter context on both sides of every internal block."""
+    peak = 1e-9
+    # resample_poly's default FIR spans 10 input samples on either side.
+    block, pad = 524288, 32
+    for start in range(0, len(audio), block):
+        end = min(start + block, len(audio))
+        left, right = max(0, start - pad), min(len(audio), end + pad)
+        for channel in audio[left:right].T:
+            up = signal.resample_poly(channel, factor, 1)
+            valid = up[(start - left) * factor:(end - left) * factor]
+            peak = max(peak, float(np.max(np.abs(valid))))
+    return 20.0 * math.log10(peak)
 
 
 def measure_lufs_lra_tp(path, force_python=False):
@@ -1561,6 +1566,41 @@ def transparent_oversampled_ceiling(x, sr, ceiling_db=-1.6, knee_db=2.2, os_fact
     return out
 
 
+def _match_and_protect_peaks(audio, sr, target_lufs, meter_path, *, os_factor,
+                             no_limiter, force_python, rematch):
+    """Match gain and protect processed audio in both audition and full modes."""
+    def meter(samples):
+        # Keep peaks above full scale intact until gain and limiting are settled.
+        sf.write(meter_path, samples, sr, subtype="FLOAT")
+        return measure_lufs_lra_tp(meter_path, force_python=force_python)
+
+    loudness, _, measured_tp = meter(audio)
+    gain_db = target_lufs - loudness
+    audio *= 10.0 ** (gain_db / 20.0)
+    if no_limiter:
+        # Preserve the existing gain-only sample headroom in bypass mode.
+        peak = float(np.max(np.abs(audio)))
+        limit = 10.0 ** (-0.5 / 20.0)
+        if peak > limit:
+            audio *= limit / peak
+        return audio
+
+    # Account for both the selected meter and the unrounded oversampled waveform.
+    if measured_tp + gain_db < -1.2 and _true_peak_db(audio, os_factor) < -1.2:
+        return audio
+    audio = transparent_oversampled_ceiling(audio, sr, ceiling_db=-1.6, knee_db=2.2, os_factor=os_factor)
+    loudness, _, measured_tp = meter(audio)
+    if rematch and abs(target_lufs - loudness) > 0.05:
+        audio *= 10.0 ** ((target_lufs - loudness) / 20.0)
+        audio = transparent_oversampled_ceiling(audio, sr, ceiling_db=-1.6, knee_db=2.0, os_factor=os_factor)
+        _, _, measured_tp = meter(audio)
+    # Resampling back down can introduce new peaks. Leave room for meter rounding and dither.
+    peak_db = max(measured_tp, _true_peak_db(audio, os_factor))
+    if peak_db > -1.05:
+        audio *= 10.0 ** ((-1.05 - peak_db) / 20.0)
+    return audio
+
+
 def apply_full_mix_cleanup_hiphop(x, sr, comb_firs, varispeed_pct=1.10, os_factor=8, no_limiter=False, seed=2026):
     y = apply_linear_phase_fir(x, comb_firs)
     y = hiphop_analog_hf_regenerate(y, sr, xover_hz=10800.0, air_mix=1.22, os_factor=os_factor)
@@ -1809,9 +1849,12 @@ def source_air_mix(ref, sr):
             frame = np.pad(frame, ((0, win - len(frame)), (0, 0)))
         spec_pow = np.abs(np.fft.rfft(frame * hann, axis=0)) ** 2
         # Stereo-invariant per-channel flatness (single-channel broadband noise -> exp(-gamma) ~= 0.561).
-        donor_ch = spec_pow[donor, :] + 1e-20
-        ch_flat = np.exp(np.mean(np.log(donor_ch), axis=0)) / np.mean(donor_ch, axis=0)
-        flatness = float(np.mean(ch_flat))
+        donor_ch = spec_pow[donor, :]
+        ch_power = np.mean(donor_ch, axis=0)
+        ch_flat = np.exp(np.mean(np.log(donor_ch + 1e-20), axis=0)) / (ch_power + 1e-20)
+        # A silent channel has no evidence about tonality. Weight by donor power
+        # so moving a constant-power source across the stereo field keeps its mix.
+        flatness = float(np.dot(ch_flat, ch_power) / max(np.sum(ch_power), 1e-20))
 
         psd = np.mean(spec_pow, axis=1)
         donor_mean = float(np.mean(psd[donor])) + 1e-20
@@ -2150,25 +2193,13 @@ def process_track(
             tmp_o = os.path.join(out_dir, f"_tmp_o_{idx}{variant}.wav")
             tmp_p = os.path.join(out_dir, f"_tmp_p_{idx}{variant}.wav")
             write_wav_24bit_tpdf(tmp_o, o_seg, sr, seed=100 + idx)
-            write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=200 + idx)
             lo, _, tpo = measure_lufs_lra_tp(tmp_o, force_python=force_python_lufs)
-            lp, _, _ = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-            p_seg *= 10.0 ** ((lo - lp) / 20.0)
-            if no_limiter:
-                pk_seg = float(np.max(np.abs(p_seg)))
-                if pk_seg > 10.0 ** (-0.5 / 20.0):
-                    p_seg *= (10.0 ** (-0.5 / 20.0)) / pk_seg
-                write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=300 + idx)
-                lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-            else:
-                if float(np.max(np.abs(p_seg))) > 0.87:
-                    p_seg = transparent_oversampled_ceiling(p_seg, sr, ceiling_db=-1.6, knee_db=2.2, os_factor=os_factor)
-                write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=300 + idx)
-                lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-                if tpp > -1.0:
-                    p_seg *= 10.0 ** ((-1.05 - tpp) / 20.0)
-                    write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=350 + idx)
-                    lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
+            p_seg = _match_and_protect_peaks(
+                p_seg, sr, lo, tmp_p, os_factor=os_factor, no_limiter=no_limiter,
+                force_python=force_python_lufs, rematch=False,
+            )
+            write_wav_24bit_tpdf(tmp_p, p_seg, sr, seed=300 + idx)
+            lpm, _, tpp = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
             os.remove(tmp_o)
             os.remove(tmp_p)
 
@@ -2221,28 +2252,11 @@ def process_track(
     tmp_o = os.path.join(out_dir, f"_tmp_full_orig{variant}.wav")
     tmp_p = os.path.join(out_dir, f"_tmp_full_proc{variant}.wav")
     write_wav_24bit_tpdf(tmp_o, orig, sr, seed=11)
-    write_wav_24bit_tpdf(tmp_p, proc, sr, seed=22)
     lo, lrao, tpo = measure_lufs_lra_tp(tmp_o, force_python=force_python_lufs)
-    lp, _, _ = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-    proc *= 10.0 ** ((lo - lp) / 20.0)
-    pk_lin = float(np.max(np.abs(proc)))
-    if no_limiter:
-        # Pure linear gain only (no bus compressor, no nonlinear peak ceiling); trim only if > -0.5 dBFS
-        if pk_lin > 10.0 ** (-0.5 / 20.0):
-            proc *= (10.0 ** (-0.5 / 20.0)) / pk_lin
-    elif pk_lin > 0.87:
-        # Rare phase-rotated transient peak above -1.2 dBFS: shave only the spike cleanly at 8x OS
-        # so integrated LUFS stays locked without pulling down the whole mix.
-        proc = transparent_oversampled_ceiling(proc, sr, ceiling_db=-1.6, knee_db=2.2, os_factor=os_factor)
-        write_wav_24bit_tpdf(tmp_p, proc, sr, seed=33)
-        lp2, _, tp2 = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-        if abs(lo - lp2) > 0.05:
-            proc *= 10.0 ** ((lo - lp2) / 20.0)
-            proc = transparent_oversampled_ceiling(proc, sr, ceiling_db=-1.6, knee_db=2.0, os_factor=os_factor)
-            write_wav_24bit_tpdf(tmp_p, proc, sr, seed=44)
-            _, _, tp2 = measure_lufs_lra_tp(tmp_p, force_python=force_python_lufs)
-        if tp2 > -1.0:
-            proc *= 10.0 ** ((-1.05 - tp2) / 20.0)
+    proc = _match_and_protect_peaks(
+        proc, sr, lo, tmp_p, os_factor=os_factor, no_limiter=no_limiter,
+        force_python=force_python_lufs, rematch=True,
+    )
 
     out_wav = os.path.join(out_dir, f"{stem_base}-Reference-Analog-Master-24bit-{sr//1000}kHz.wav")
     write_wav_24bit_tpdf(out_wav, proc, sr, seed=seed)

@@ -190,6 +190,19 @@ class VocalDanceOptionsTests(unittest.TestCase):
         shorter = engine.reference_aware_air(x_test[:sr // 2], x_test, sr, 4)
         self.assertEqual(shorter.shape, (sr // 2, 2))
 
+    def test_treble_flatness_ignores_silent_and_near_silent_channels(self):
+        sr = 48000
+        t = np.arange(sr) / sr
+        tone = 0.12 * np.sin(2 * np.pi * 7200 * t)
+        center = np.column_stack([tone, tone]) / np.sqrt(2)
+        expected = engine.source_air_mix(center, sr)
+        self.assertGreater(expected.mean(), 0.75)
+        noise = np.random.default_rng(27).normal(0, 1e-7, sr)
+        for other in (np.zeros_like(tone), noise):
+            left = np.column_stack([tone, other])
+            for stereo in (left, left[:, ::-1]):
+                np.testing.assert_allclose(engine.source_air_mix(stereo, sr), expected, atol=1e-6)
+
     def test_web_ui_forwards_vocal_dance_options(self):
         with tempfile.TemporaryDirectory() as tmp:
             mix_path = Path(tmp) / "mix.wav"
