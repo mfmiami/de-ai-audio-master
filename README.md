@@ -52,14 +52,14 @@ deai-master-ui --open
 
 The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optional stems, profile (`Auto`, `Electronic / Synth`, `Vocal Dance / Pop-EDM`, `Rock / Guitar Band`, `Hip-Hop / R&B / Vocal-Drum`, or `Acoustic / Jazz / Classical`), and optional `No limiter / bus compressor` mode, plays the loudness-matched A/B audition right in the browser with jump buttons for each pair, prints the QA table, and exports the final 24-bit WAV (plus optional 32-bit float WAV and metadata-free 320 kbps MP3).
 
-### Vocal Dance tone and treble controls in v2.7.0
+### Vocal Dance tone and treble controls (v2.7.0 / v2.7.1)
 
 With the default settings, Vocal Dance uses the v2.6.2 whole-track tonal match and high-frequency regeneration. The CLI and local web UI offer two independent options.
 
 | Setting | Effect |
 | --- | --- |
-| `--section-tonal-matching` | Matches the original mix’s local tonal balance with stereo-linked EQ curves blended on a six-second grid. |
-| `--source-aware-treble` (experimental) | Adjusts the amount of high-frequency regeneration using the original mix’s upper-band energy and spectral flatness. |
+| `--section-tonal-matching` | Matches the original mix’s local tonal balance with power-normalized (zero-mean) stereo-linked EQ curves blended on a six-second grid (preserving section loudness and bus glue, with aligned audition grid knots). |
+| `--source-aware-treble` (experimental) | Analyzes overlapping frames and weights each channel by its energy in the 5.5–10 kHz band. Silent channels no longer suppress restoration. The blend above 11.2 kHz uses an equal-power crossfade. |
 
 To use tonal matching alone, run the following command.
 
@@ -97,7 +97,7 @@ Run the self-contained 5-archetype regression suite (synthesizes multi-stem fixt
 
 ```bash
 python3 tests/test_regression.py
-python3 tests/test_vocal_dance_options.py
+python3 -m unittest discover -s tests -v
 
 # Optionally also verify stem and stereo-only auto-routing against your own local reference tracks:
 python3 tests/test_regression.py --real-root "/path/to/reference_tracks"
@@ -131,7 +131,9 @@ To avoid those issues, the script splits the work into two parts:
 1. **Optional stem re-amp (if you have stems).** In `electronic` mode, it finds correlated bleed stems (`r > 0.35`), shields vocals with a `1.4x` weight, and runs an 87.5%-overlap additive 2-way Wiener split (`original == target_stem + backing` to `~1e-16` error, sub-90 Hz protected) with 8x Class-A warmth and Lanczos-6 BBD chorus. In `vocal-dance`, `rock`, `hiphop`, and `acoustic` modes, it runs an exact 4-way additive Wiener partition with energy-adaptive per-stem drive scaling (`0.80x` to `1.18x`) so every dominant stem gets dedicated 8x-oversampled studio processing while keeping sub-bass clean.
 2. **Full-mix pass without STFT framing.** The full mix goes through a 4097-tap Blackman-windowed linear-phase FIR to cut stationary comb peaks, 8x-oversampled envelope-gated harmonic air regeneration (gated to zero in quiet gaps), a flat-magnitude 2nd-order allpass cascade, slow tonal drift, stereo-linked Lanczos-8 micro-timing variation (identical L/R read pointers so there is no flanging), elliptical sub-bass mono tightening + M/S width bloom, light 8x M/S Class-A bus saturation above 100 to 120 Hz, and console crosstalk.
 
-Output is matched to the original integrated LUFS (with an 8x-oversampled soft-knee true-peak safety ceiling when rare phase spikes exceed `-1.2 dBFS`, or pure linear gain with `--no-limiter` to skip both mix-bus compression and the peak ceiling for wide-dynamic DAW mastering) and written as 24-bit PCM with 1-LSB TPDF dither (plus an optional 32-bit float file). If something sounds off on a specific track, use `--skip-stem-reamp` or `--skip-mix-cleanup` to isolate which pass caused it.
+Audition and full renders target the original integrated LUFS. After gain matching, the engine checks for peaks between samples. At `-1.2 dBTP` or higher it applies an oversampled soft-knee ceiling, then rechecks the processed signal to keep it at or below `-1.0 dBTP`. Peak safety takes priority if matching loudness would exceed the limit. Use `--no-limiter` to bypass bus compression and true-peak limiting for downstream mastering. This mode retains gain-only sample headroom protection at `-0.5 dBFS`.
+
+Output is 24-bit PCM with TPDF dither and an optional 32-bit float file. If something sounds off on a specific track, use `--skip-stem-reamp` or `--skip-mix-cleanup` to isolate which pass caused it.
 
 ## Optional: Use with an AI agent (Antigravity, Claude, Codex)
 
@@ -193,7 +195,9 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 │   ├── codex.md
 │   └── models.md
 ├── tests/
-│   └── test_regression.py             # 5-archetype synthetic & real-track regression suite
+│   ├── test_peak_safety.py            # Intersample peaks, gain matching and bypass
+│   ├── test_regression.py             # 5-archetype synthetic & real-track regression suite
+│   └── test_vocal_dance_options.py    # Tone, treble, CLI and web UI
 ├── pyproject.toml
 ├── install.sh
 ├── requirements.txt

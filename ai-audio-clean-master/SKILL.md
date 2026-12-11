@@ -12,6 +12,7 @@ description: >-
   an electronic or vocal track to preserve studio sound quality while reducing
   measurable AI-audio signatures and stripping source metadata.
 metadata:
+  version: "2.7.1"
   short-description: Zero-artifact audiophile time-domain cleanup & linear-phase analog mastering
 ---
 
@@ -38,7 +39,7 @@ Collect from the user (or infer from the workspace):
 - Optional stems directory (`--stems-dir`)
 - Genre profile (`--profile auto` by default, which inspects fullband and `2-16 kHz` stem energy, or falls back to a stereo-only spectral/transient classifier when no stems are present, to pick `electronic`, `vocal-dance`, `rock`, `hiphop`, or `acoustic`; or pass any profile explicitly)
 - Optional `--varispeed-pct` (defaults to `0.0` for `electronic` and `acoustic`, `+1.25` for `vocal-dance`, `+1.15` for `rock`, and `+1.10` for `hiphop`; pass `--varispeed-pct 0` if exact original pitch/duration is needed for video sync or DAW stem alignment)
-- For the Vocal Dance profile, `--section-tonal-matching` enables local stereo-linked tonal matching. The independent experimental `--source-aware-treble` option adapts high-frequency restoration to the original mix. Both default to off and can be combined in audition or full mode.
+- For the Vocal Dance profile, `--section-tonal-matching` enables power-normalized local stereo-linked tonal matching on a 6-second grid. The independent experimental `--source-aware-treble` option weights spectral flatness by each channel's energy in the 5.5–10 kHz band so silent channels do not suppress restoration. It uses activity gating and an equal-power blend above 11.2 kHz. Both options default to off and can be combined in audition or full mode.
 - Optional `--no-limiter` flag to bypass mix-bus compression and the final 8x peak-safety ceiling (ideal when you want untouched peak dynamics or plan to apply your own mastering limiter in a DAW)
 - Optional `--mp3` flag in `full` mode to also encode a metadata-free 320 kbps MP3 alongside the 24-bit WAV (requires `ffmpeg`)
 - Optional audition ranges (`--audition-ranges auto` by default, which picks an exposed opening, strongest hook, and densest chorus; or pass explicit ranges like `32-46,110-122`)
@@ -81,7 +82,7 @@ What the script enforces automatically:
 - **Profile `acoustic`** (8x / 384 kHz oversampled unplugged/jazz/classical/orchestral chain):
   - 87.5%-overlap exact additive 4-way Wiener partition (`Vocals + Keys/Strings + Acoustic/Other + Bass/Light Perc`, sub-80 Hz protected) with energy-adaptive ribbon/condenser 8x warmth and natural wooden hall ambience (no heavy drum crush or 4x12 guitar cab).
   - Full-mix acoustic chain: 4097-tap comb FIR (`<= 2.6 dB`), 8x analog HF regeneration above `11.8 kHz`, 4-stage allpass, `3.8%` wooden hall glue, ultra-gentle `1.4:1` dynamic preservation, pitch-true `0.0%` default varispeed + rubato micro-timing, gentle `<80 Hz` sub tightening + M/S bloom, 8x M/S Class-A sheen, and `1.6%` console crosstalk.
-- **Energy-adaptive per-stem drive & True-Peak safety (`--no-limiter` optional)**: Multi-stem profiles (`vocal-dance`, `rock`, `hiphop`, `acoustic`) gently scale per-stem saturation/ambience (`0.80x` to `1.18x`) by each stem's share of mix energy so hybrid tracks (pop-rock, synth-trap, electro-soul) blend naturally. Defaults to `--oversample 8` (384 kHz internal; pass `--oversample 4` for faster batch CPU runs). By default, exports apply an 8x soft-knee true-peak safety ceiling when rare phase spikes exceed `-1.2 dBFS` so integrated LUFS stays locked while keeping True Peak `<= -1.0 dBTP`; pass `--no-limiter` to skip both mix-bus compression and the peak-safety ceiling completely for maximum headroom and untouched peak dynamics.
+- **Energy-adaptive per-stem drive and true-peak safety.** Multi-stem profiles (`vocal-dance`, `rock`, `hiphop`, `acoustic`) scale saturation and ambience by each stem's share of mix energy (`0.80x` to `1.18x`). The default is `--oversample 8`. Use `--oversample 4` for faster processing. After loudness matching, audition and full renders check for peaks between samples. At `-1.2 dBTP` or higher, the engine applies the soft-knee ceiling and rechecks the processed audio. Keeping peaks at or below `-1.0 dBTP` takes priority over exact loudness matching. With `--no-limiter`, only gain-based sample protection at `-0.5 dBFS` remains.
 - **Strict LUFS-matched 24-bit TPDF export**: writes clean 44-byte 24-bit PCM WAVs with true 1-LSB triangular-PDF (TPDF) dither (plus optional `--also-float32` archival WAV and `--mp3` metadata-free 320 kbps MP3 export in `full` mode). In `audition` mode, exports `[Original 1] -> 1s silence -> [Processed 1] -> 2s silence -> [Original 2] -> 1s silence -> [Processed 2]`, loudness-matched per pair.
 
 ### Step 3: Mandatory Ear Check & Ablation Gate
@@ -105,6 +106,6 @@ python3 ./scripts/clean_analog_master.py \
 
 Before delivering the full-length master, verify and report:
 - Format & header: original sample rate, 24-bit stereo PCM WAV (1-LSB TPDF dither), exact duration/sample count, clean 44-byte RIFF/WAVE header (zero leftover generator metadata).
-- Dynamics & headroom: matched integrated LUFS, preserved LRA, true peak safely `<= -1.0 dBTP` (or matching original headroom if lower), preserved HF transient crest factor (`6–16 kHz`), zero clips/NaNs/Infs.
+- Check integrated LUFS, LRA, true peak, HF transient crest factor (`6–16 kHz`) and absence of clipping, NaNs or infinities. Verify `<= -1.0 dBTP` with the limiter enabled. With `--no-limiter`, report the measured true peak and flag any overs for downstream mastering.
 - Stereo & tonal fidelity: L/R correlation, mono-sum level delta, band deltas (`30 Hz – 22 kHz`), stationary ripple std reduction, and HF cliff drop reduction.
 - Direct ear check on at least 4 spot clips written by the script (quiet intro, main hook, verse/chorus, bridge/outro).
