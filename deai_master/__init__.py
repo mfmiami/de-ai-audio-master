@@ -1,3 +1,3 @@
 """De-AI Audio Master: standalone Python package & local web UI."""
 
-__version__ = "2.7.1"
+__version__ = "2.8.0"
