@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.7.1): Standalone Zero-Artifact Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.8.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -114,13 +114,35 @@ def _bs1770_k_weight(x_stereo, sr):
 def measure_lufs_lra_tp_python(x_stereo, sr):
     """Pure-Python ITU-R BS.1770-4 integrated LUFS, EBU R128 LRA, and 4x oversampled True Peak."""
     y = _bs1770_k_weight(x_stereo, sr)
+    lufs = _integrated_lufs(y, sr)
+    n = len(y)
+    hop = int(round(0.1 * sr))
+    lra = 0.0
+    st_len = int(round(3.0 * sr))
+    if n >= st_len:
+        cs0 = np.concatenate([[0.0], np.cumsum(y[:, 0] ** 2)])
+        cs1 = np.concatenate([[0.0], np.cumsum(y[:, 1] ** 2)])
+        n_st = 1 + (n - st_len) // hop
+        s_idx = np.arange(n_st) * hop
+        z_st = ((cs0[s_idx + st_len] - cs0[s_idx]) + (cs1[s_idx + st_len] - cs1[s_idx])) / st_len
+        l_st = -0.691 + 10.0 * np.log10(np.maximum(z_st, 1e-15))
+        m_abs = l_st > -70.0
+        if np.any(m_abs):
+            g_st = -0.691 + 10.0 * math.log10(max(float(np.mean(z_st[m_abs])), 1e-15)) - 20.0
+            valid = l_st[l_st > g_st]
+            lra = float(np.percentile(valid, 95) - np.percentile(valid, 10)) if len(valid) >= 2 else 0.0
+
+    return round(lufs, 1), round(lra, 1), round(_true_peak_db(x_stereo), 1)
+
+
+def _integrated_lufs(y, sr):
+    """Unrounded integrated loudness of K-weighted stereo samples."""
     blk_len = int(round(0.4 * sr))
     hop = int(round(0.1 * sr))
     n = len(y)
     if n < blk_len:
         ms = float(np.mean(y[:, 0] ** 2) + np.mean(y[:, 1] ** 2))
         lufs = -0.691 + 10.0 * math.log10(max(ms, 1e-15))
-        lra = 0.0
     else:
         n_blocks = 1 + (n - blk_len) // hop
         cs0 = np.concatenate([[0.0], np.cumsum(y[:, 0] ** 2)])
@@ -136,23 +158,7 @@ def measure_lufs_lra_tp_python(x_stereo, sr):
             above_rel = l_blk > g_rel
             lufs = -0.691 + 10.0 * math.log10(max(float(np.mean(z[above_rel])), 1e-15)) if np.any(above_rel) else -70.0
 
-        st_len = int(round(3.0 * sr))
-        if n >= st_len:
-            n_st = 1 + (n - st_len) // hop
-            s_idx = np.arange(n_st) * hop
-            z_st = ((cs0[s_idx + st_len] - cs0[s_idx]) + (cs1[s_idx + st_len] - cs1[s_idx])) / st_len
-            l_st = -0.691 + 10.0 * np.log10(np.maximum(z_st, 1e-15))
-            m_abs = l_st > -70.0
-            if np.any(m_abs):
-                g_st = -0.691 + 10.0 * math.log10(max(float(np.mean(z_st[m_abs])), 1e-15)) - 20.0
-                valid = l_st[l_st > g_st]
-                lra = float(np.percentile(valid, 95) - np.percentile(valid, 10)) if len(valid) >= 2 else 0.0
-            else:
-                lra = 0.0
-        else:
-            lra = 0.0
-
-    return round(lufs, 1), round(lra, 1), round(_true_peak_db(x_stereo), 1)
+    return lufs
 
 
 def _true_peak_db(audio, factor=4):
@@ -1063,6 +1069,154 @@ def vocal_dance_melodic_chain(xm, sr, bpm, os_factor=8, scale=1.0):
     return y + 0.028 * wet_d
 
 
+# Individual stem processing. Each role has its own wet return and relative RMS budget.
+# The source master remains the dry path, even when the stems don't null against it.
+_STEM_RECIPES = {
+    # role: (effect share, max return RMS / dry RMS, reference level relative to mix)
+    "lead":       (0.76, 0.060, -7.0),
+    "backing":    (0.55, 0.045, -14.0),
+    "drums":      (0.85, 0.070, -6.0),
+    "percussion": (0.54, 0.038, -14.0),
+    "bass":       (0.78, 0.052, -9.0),
+    "guitar":     (0.65, 0.045, -13.0),
+    "keys":       (0.58, 0.040, -12.0),
+    "strings":    (0.50, 0.032, -16.0),
+    "synth":      (0.64, 0.060, -10.0),
+    "brass":      (0.54, 0.035, -16.0),
+    "other":      (0.35, 0.022, -16.0),
+}
+
+
+def individual_stem_role(name):
+    label = os.path.splitext(os.path.basename(name))[0].lower().replace("_", " ")
+    for role, pattern in (
+        ("backing", r"backing|background|harmony|harmonies|bgv|back vox"),
+        ("lead", r"vocal|vox"), ("percussion", r"perc|shaker|tambourine|cymbal|hi.hat"),
+        ("drums", r"drum|kick|snare"), ("bass", r"bass|808"),
+        ("guitar", r"guitar|gtr"), ("keys", r"keys|keyboard|piano"),
+        ("strings", r"string|violin|cello"), ("brass", r"brass|horn|trumpet"),
+        ("synth", r"synth|pad|arp"),
+    ):
+        if re.search(pattern, label):
+            return role
+    return "other"
+
+
+def _stem_attacks(x, sr):
+    """Find stereo-linked rises against the preceding 32 ms of peak history."""
+    hop = max(1, round(sr * 0.001))
+    starts = np.arange(0, len(x), hop)
+    peaks = np.maximum.reduceat(np.max(np.abs(x), axis=1), starts)
+    floor = max(1e-6, 0.015 * float(peaks.max()))
+    history = signal.lfilter(np.ones(32) / 32, [1.0], np.r_[0.0, peaks[:-1]])
+    rise = 20.0 * np.log10((peaks + 1e-12) / np.maximum(history, floor))
+    idx = signal.find_peaks(np.r_[-np.inf, rise, -np.inf], height=5.0, distance=45)[0] - 1
+    # Recover the exact peak position inside the winning millisecond.
+    loc = np.array([i + np.argmax(np.abs(x[i:i + hop])) // x.shape[1]
+                    for i in starts[idx]], dtype=int)
+    strength = np.clip((rise[idx] - 4.0) / 9.0, 0.0, 1.0)
+    return loc, strength
+
+
+def _apply_attack_envelope(x, locations, amounts, sr):
+    """Apply a linked, raised-cosine gain in dB with 3 ms lead, 14 ms hold and 24 ms release."""
+    lead, hold, tail = [round(t * sr / 1000) for t in (3, 14, 24)]
+    curve = np.r_[np.sin(np.linspace(0, np.pi / 2, lead, endpoint=False)) ** 2,
+                  np.ones(hold), np.cos(np.linspace(0, np.pi / 2, tail)) ** 2]
+    # Events are separated by at least 45 ms, so these envelopes never stack.
+    for pos, db in zip(locations, amounts):
+        a, b = max(0, pos - lead), min(len(x), pos + hold + tail)
+        start = a - (pos - lead)
+        x[a:b] *= (10.0 ** (db * curve[start:start + b - a] / 20.0))[:, None]
+
+
+def _individual_wet(x, role, sr, bpm, os_factor, scale):
+    if role in ("lead", "backing"):
+        intensity = scale if role == "lead" else 0.80 * scale
+        return vocal_dance_vocal_chain(x, sr, os_factor, intensity)
+    if role == "drums":
+        return vocal_dance_drum_chain(x, sr, os_factor, scale)
+    if role == "bass":
+        return vocal_dance_bass_chain(x, sr, os_factor, scale)
+    if role == "synth":
+        return vocal_dance_melodic_chain(x, sr, bpm, os_factor, scale)
+    if role in ("guitar", "keys", "percussion"):
+        drive, wet, protect = {"guitar": (0.38, 0.24, 145), "keys": (0.29, 0.20, 155),
+                               "percussion": (0.24, 0.17, 240)}[role]
+        return oversampled_class_a_sat(x, sr, drive=1.0 + drive * scale, asym=0.016,
+                                       wet=wet * scale, hp_protect_hz=protect,
+                                       ms_mode=True, os_factor=os_factor)
+    # Ease only unusually strong upper-mid energy in sustained or unclassified parts.
+    low, high, depth = {"strings": (4800, 9800, 0.14), "brass": (2200, 5600, 0.18),
+                        "other": (6200, 11200, 0.09)}[role]
+    band = signal.sosfiltfilt(signal.butter(2, [low, min(high, sr * 0.45)],
+                                          btype="bandpass", fs=sr, output="sos"), x, axis=0)
+    power = signal.sosfiltfilt(signal.butter(2, 18, fs=sr, output="sos"),
+                               np.mean(band * band, axis=1))
+    threshold = max(float(np.percentile(power, 80)), float(np.mean(power)), 1e-12)
+    reduction = np.clip(1 - threshold / np.maximum(power, threshold), 0, 1)
+    return x - (depth * scale * reduction)[:, None] * band
+
+
+def reamp_individual_stems(orig, sr, stems, bpm, os_factor=8, protect=False):
+    """Render every aligned input separately. Bound both each return and their sum."""
+    mix_rms = float(np.sqrt(np.mean(orig ** 2)))
+    total = np.zeros_like(orig)
+    stats = []
+    for name, dry in sorted(stems.items()):
+        role = individual_stem_role(name)
+        share, budget, reference = _STEM_RECIPES[role]
+        rms = float(np.sqrt(np.mean(dry ** 2)))
+        row = {"stem": name, "role": role, "active": False}
+        stats.append(row)
+        if rms <= 1e-6 or mix_rms <= 1e-6:
+            continue
+        rel_db = 20 * math.log10(rms / mix_rms)
+        scale = float(np.clip(1.0 + 0.025 * (rel_db - reference), 0.78, 1.12))
+        delta = _individual_wet(dry, role, sr, bpm, os_factor, scale)
+        delta *= rms / max(float(np.sqrt(np.mean(delta ** 2))), 1e-12)
+        delta -= dry
+        change = float(np.sqrt(np.mean(delta ** 2)))
+        amount = min(share, budget * rms / max(change, 1e-12))
+        delta *= amount
+        row.update(active=True, scale=round(scale, 4), share=round(amount, 4))
+        if protect:
+            events, strength = _stem_attacks(dry, sr)
+            _apply_attack_envelope(delta, events, -15.0 * strength, sr)
+            row["attacks"] = len(events)
+        row["return_rms_ratio"] = round(float(np.sqrt(np.mean(delta ** 2))) / rms, 6)
+        print("  Individual:", json.dumps(row))
+        total += delta
+        del delta
+    total *= min(1.0, 0.06 * mix_rms / max(float(np.sqrt(np.mean(total ** 2))), 1e-12))
+    total += orig
+    return total, stats
+
+
+def _preserve_mix_attacks(y, ref, sr, positions, attack_source):
+    """Correct small peak changes at mapped drum attacks after the mastering chain."""
+    events, strength = _stem_attacks(attack_source, sr)
+    mapped = np.searchsorted(positions, events)
+    # Normalize level for a fair peak comparison before final loudness matching.
+    ratio = np.sqrt(np.mean(y ** 2) / max(np.mean(ref ** 2), 1e-15))
+    before, after = round(sr * 0.002), round(sr * 0.018)
+    locations, changes = [], []
+    for src, dst, weight in zip(events, mapped, strength):
+        if src < before or dst < before or src + after >= len(ref) or dst + after >= len(y):
+            continue
+        if locations and dst - locations[-1] < round(0.042 * sr):
+            continue
+        target = ratio * np.max(np.abs(ref[src - before:src + after]))
+        actual = np.max(np.abs(y[dst - before:dst + after]))
+        if min(target, actual) < 0.003:
+            continue
+        correction = np.clip(0.80 * 20 * np.log10(target / actual), -0.85, 0.85)
+        locations.append(dst)
+        changes.append(correction * weight)
+    _apply_attack_envelope(y, locations, changes, sr)
+    print(f"  Transient protection: {len(locations)} mapped mix attacks, maximum ±0.85 dB.")
+
+
 def reamp_stems_vocal_dance(orig, sr, stems, bpm, os_factor=8):
     """Vocal-dance 4-way Wiener partition + energy-adaptive Balanced-HiFi 8x per-stem chains (Vocals, Drums, Bass, Synth/Melodic)."""
     xv, xd, xb, xm = split_4way_hiphop_wiener(orig, sr, stems)
@@ -1400,7 +1554,7 @@ def time_domain_slow_mastering_breath(x, sr, max_db=0.40, seed=2026):
     return y
 
 
-def stereo_linked_lanczos8_timing_breath(x, sr, max_rate=0.0012, varispeed_pct=0.0, phrase_pct=0.0, bar_pct=0.0, seed=2026):
+def stereo_linked_lanczos8_timing_breath(x, sr, max_rate=0.0012, varispeed_pct=0.0, phrase_pct=0.0, bar_pct=0.0, seed=2026, *, return_positions=False):
     """Stereo-linked Lanczos-8 timing breath + optional analog tape varispeed & drummer phrase/bar pocket."""
     rng = np.random.default_rng(seed)
     N_in = len(x)
@@ -1435,7 +1589,8 @@ def stereo_linked_lanczos8_timing_breath(x, sr, max_rate=0.0012, varispeed_pct=0
     rp = np.clip(np.cumsum(base_rate + rate_t) - base_rate, 0.0, N_in - 1.001)
     y_L = lanczos_resample_variable(x[:, 0], rp, a_lz=8)
     y_R = lanczos_resample_variable(x[:, 1], rp, a_lz=8)
-    return np.stack([y_L, y_R], axis=1)
+    result = np.stack([y_L, y_R], axis=1)
+    return (result, rp) if return_positions else result
 
 
 def apply_full_mix_cleanup_electronic(x, x_ref, sr, comb_firs, varispeed_pct=0.0, os_factor=8, seed=2026):
@@ -1891,21 +2046,248 @@ def reference_aware_air(x, ref, sr, os_factor):
     return x_lo + np.cos(theta) * x_hi + np.sin(theta) * enh_hi
 
 
+ROOM_PRESETS = ("off", "reference", "balanced", "refined")
+_ROOM_RATIO = 0.16
+_ROOM_BANDS = ((30, 100), (100, 250), (250, 1000), (1000, 4000),
+               (4000, 10000), (10000, 16000), (16000, 18500), (18500, 22000))
+
+
+def _room_reflections(ir, sr, predelay_ms):
+    """Lower the early instrument reflections by 1 dB, preserving total IR energy."""
+    from scipy.optimize import brentq
+
+    t = np.arange(len(ir)) / sr - predelay_ms / 1000
+    ramp = 0.5 - 0.5 * np.cos(np.pi * np.clip((t - 0.04) / 0.02, 0, 1))
+    energy = np.sum(ir ** 2)
+
+    def shaped(tail):
+        return ir * (10 ** (-1 / 20) * (1 - ramp) + tail * ramp)[:, None]
+
+    gain = brentq(lambda tail: np.sum(shaped(tail) ** 2) - energy, 1, 10)
+    return shaped(gain)
+
+
+def _room_return(stems, positions, sr, refined, drums):
+    """Construct a wet-only stereo signal on the same time base as the master."""
+    wet = np.zeros((len(positions), 2))
+    sends = {"lead": .065, "backing": .105, "drums": .105, "percussion": .145, "bass": 0.}
+    for vocals, decay, delay, low, high, seed in (
+        (True, .86, 44 if refined else 37, 340, 9400, 824),
+        (False, .32, 15, 285, 10600, 929),
+    ):
+        bus = np.zeros_like(wet)
+        for name, stem in stems.items():
+            role = individual_stem_role(name)
+            if (role in ("lead", "backing")) == vocals:
+                bus += sends.get(role, .068) * stem
+        if not np.any(bus):
+            continue
+        ir = make_diffused_stereo_ir(sr, rt60_s=decay, predelay_ms=delay,
+                                     hp_hz=low, lp_hz=high, seed=seed)
+        if refined and not vocals:
+            ir = _room_reflections(ir, sr, delay)
+        tail = apply_stereo_ir(bus, ir, wet=1.) - bus
+        sos = signal.butter(3, (low, high), fs=sr, btype="bandpass", output="sos")
+        wet += signal.sosfiltfilt(sos, tail, axis=0)
+        del bus, tail
+    for ch in range(2):
+        wet[:, ch] = lanczos_resample_variable(wet[:, ch], positions, a_lz=8)
+    if drums is not None:
+        events, strength = _stem_attacks(drums, sr)
+        mapped = np.searchsorted(positions, events)
+        valid = mapped < len(wet)
+        _apply_attack_envelope(wet, mapped[valid], -8 * strength[valid], sr)
+    return apply_edge_fade(wet, sr, ms=35)
+
+
+def _room_power(audio, sr, channel="stereo"):
+    """Six-second Welch band powers. Include a short final section without padding."""
+    rows = []
+    for start in range(0, len(audio), 6 * sr):
+        block = audio[start:start + 6 * sr]
+        if channel != "stereo":
+            polarity = 1 if channel == "mid" else -1
+            block = .5 * (block[:, :1] + polarity * block[:, 1:])
+        f, p = signal.welch(block.astype(np.float32), sr, nperseg=min(4096, len(block)), axis=0)
+        p = p.mean(axis=1)
+        rows.append([p[(f >= lo) & (f < hi)].sum() for lo, hi in _ROOM_BANDS])
+    return np.array(rows, dtype=np.float64)
+
+
+def _room_correction(source, processed, band, low, high, air=False):
+    total = source.sum(axis=1)
+    active = (source[:, band] > total * 1e-4) & (total > total.max() * .001)
+    error = 10 * np.log10((source[:, band] + 1e-20) / (processed[:, band] + 1e-20))
+    if air:
+        active &= error > .20
+    return np.where(active, np.clip((.5 if air else .65) * error, low, high), 0.)
+
+
+def _room_gain(db, n, sr, seconds=1):
+    """Raised cosine, truncated safely if the last section ends inside a transition."""
+    gain = np.repeat(db, 6 * sr)[:n]
+    ramp = .5 - .5 * np.cos(np.linspace(0, np.pi, seconds * sr))
+    for i in range(1, len(db)):
+        a = i * 6 * sr - len(ramp) // 2
+        width = min(len(ramp), n - a)
+        gain[a:a + width] = db[i - 1] + (db[i] - db[i - 1]) * ramp[:width]
+    return 10 ** (gain / 20) - 1
+
+
+def _room_eq(y, sr, edges, taps, gain, channel="stereo"):
+    """Add a zero-phase correction in place, leaving the complementary channel alone."""
+    h = signal.firwin(taps, edges, window=("kaiser", 7.5), pass_zero=False, fs=sr)
+    if channel == "stereo":
+        for ch in range(2):
+            y[:, ch] += gain * signal.oaconvolve(y[:, ch], h, mode="same")
+    else:
+        polarity = 1 if channel == "mid" else -1
+        z = .5 * (y[:, 0] + polarity * y[:, 1])
+        delta = gain * signal.oaconvolve(z, h, mode="same")
+        y[:, 0] += delta
+        y[:, 1] += polarity * delta
+
+
+def _room_envelope(n, sr, events, amounts=None):
+    """Protect the onset window from 2 ms before to 21 ms after each rise."""
+    lead, early, hold, release = [round(t * sr / 1000) for t in (5, 2, 21, 17)]
+    shape = np.r_[.5 - .5 * np.cos(np.linspace(0, np.pi, lead)), np.ones(early + hold),
+                  .5 + .5 * np.cos(np.linspace(0, np.pi, release))]
+    env = np.zeros(n)
+    for i, event in enumerate(events):
+        a = event - early - lead
+        left, right = max(a, 0), min(a + len(shape), n)
+        amount = 1. if amounts is None else amounts[i]
+        np.maximum(env[left:right], shape[left - a:right - a] * amount, out=env[left:right])
+    return env
+
+
+def _room_hits(x, y, sr, loc, mapped, threshold, factor, cap):
+    def peaks(audio, indices):
+        db = [20 * np.log10(np.max(np.abs(audio[t - sr // 500:t + sr // 50])) + 1e-12)
+              for t in indices]
+        return np.asarray(db)
+
+    a, b = peaks(x, loc), peaks(y, mapped)
+    return np.where((a > -50) & (b > -50), np.clip(factor * (a - b - threshold), 0, cap), 0.)
+
+
+def _room_mix(dry, wet, ref, sr, positions, drums):
+    """Set the RMS ratio after ducking, filtering and fades, before summing."""
+    wet_power = np.mean(wet ** 2)
+    if wet_power < 1e-16:
+        raise ValueError("Room presets need at least one audible non-bass stem")
+    wet *= _ROOM_RATIO * np.sqrt(np.mean(dry ** 2) / wet_power)
+    y = dry + wet
+    if drums is not None:
+        adjusted = y.copy()
+        _preserve_mix_attacks(adjusted, ref, sr, positions, drums)
+        y += .40 * (adjusted - y)
+        del adjusted
+    _room_eq(y, sr, (30, 100), 4097, 10 ** (.20 / 20) - 1)
+    _room_eq(y, sr, 350, 1025, 10 ** (-.30 / 20) - 1, "side")
+    return y
+
+
+def _room_match(y, sr, target):
+    """Level match before deriving controls so extra room energy cannot bias EQ or attacks."""
+    loudness = _integrated_lufs(_bs1770_k_weight(y, sr), sr)
+    y *= 10 ** (np.clip(target - loudness, -6., 6.) / 20)
+
+
+def _room_restore(y, ref, sr, loc, mapped, consonants, controls, target):
+    """Derive small corrections on the reference pass, and reuse them on the final pass."""
+    n = len(y)
+    mask = 1 - _room_envelope(n, sr, mapped)
+    derive = not controls
+    if derive:
+        _room_match(y, sr, target)
+        a, b = _room_power(ref, sr), _room_power(y, sr)
+        controls["air"] = _room_correction(a, b, 5, 0, .20, air=True)
+    _room_eq(y, sr, (10000, min(16000, .49 * sr)), 513,
+             _room_gain(controls["air"], n, sr), "mid")
+    if derive:
+        _room_match(y, sr, target)
+        b = _room_power(y, sr)
+        controls["low_mid"] = _room_correction(a, b, 2, -.25, 0)
+        controls["bass"] = _room_correction(a, b, 0, 0, .20)
+        controls["hits"] = _room_hits(ref, y, sr, loc, mapped, 0, .80, .15)
+    _room_eq(y, sr, (250, 1000), 1025, _room_gain(controls["low_mid"], n, sr) * mask)
+    _room_eq(y, sr, (30, 100), 4097, _room_gain(controls["bass"], n, sr))
+    y *= (10 ** (_room_envelope(n, sr, mapped, controls["hits"]) / 20))[:, None]
+    if derive:
+        _room_match(y, sr, target)
+        for channel in ("mid", "side"):
+            a, b = _room_power(ref, sr, channel), _room_power(y, sr, channel)
+            if channel == "mid":
+                controls["mid"] = _room_correction(a, b, 3, -.15, .15)
+            else:
+                controls["side"] = _room_correction(a, b, 3, -.20, 0)
+                controls["side_low"] = _room_correction(a, b, 2, -.20, 0)
+        controls["residual"] = _room_hits(ref, y, sr, loc, mapped, .20, .70, .10)
+    g = _room_gain(controls["mid"], n, sr) * mask
+    g *= 1 - _room_envelope(n, sr, consonants)
+    _room_eq(y, sr, (1000, 4000), 513, g, "mid")
+    _room_eq(y, sr, (1000, 4000), 513, _room_gain(controls["side"], n, sr) * mask, "side")
+    _room_eq(y, sr, (250, 1000), 1025, _room_gain(controls["side_low"], n, sr) * mask, "side")
+    y *= (10 ** (_room_envelope(n, sr, mapped, controls["residual"]) / 20))[:, None]
+
+
+def _apply_room_preset(dry, ref, sr, positions, stems, preset):
+    """Create all control values in memory from this song, with no intermediate exports."""
+    if len(ref) < sr // 4 or np.mean(ref ** 2) < 1e-14:
+        raise ValueError("Room presets require at least 250 ms of audible input")
+    target = _integrated_lufs(_bs1770_k_weight(ref, sr), sr)
+    _room_match(dry, sr, target)
+    drums = None
+    consonants = []
+    hp = signal.butter(3, 2900, fs=sr, btype="highpass", output="sos")
+    for name, stem in stems.items():
+        role = individual_stem_role(name)
+        if role == "drums":
+            drums = stem if drums is None else drums + stem
+        if role in ("lead", "backing"):
+            events, _ = _stem_attacks(signal.sosfiltfilt(hp, stem, axis=0), sr)
+            consonants.extend(np.searchsorted(positions, events))
+    loc = _stem_attacks(drums, sr)[0] if drums is not None else np.array([], dtype=int)
+    mapped = np.searchsorted(positions, loc)
+    valid = ((loc > sr * .005) & (loc < len(ref) - .025 * sr)
+             & (mapped > sr * .005) & (mapped < len(ref) - .025 * sr))
+    loc, mapped = loc[valid], mapped[valid]
+    controls = {}
+    wet = _room_return(stems, positions, sr, False, drums)
+    y = _room_mix(dry, wet.copy() if preset == "balanced" else wet, ref, sr, positions, drums)
+    _room_restore(y, ref, sr, loc, mapped, consonants, controls, target)
+    _room_match(y, sr, target)
+    if preset == "reference":
+        return y
+    a, b = _room_power(ref, sr, "side"), _room_power(y, sr, "side")
+    db = _room_correction(a, b, 4, -.75, 0)
+    del y
+    if preset == "refined":
+        wet = _room_return(stems, positions, sr, True, drums)
+    _room_eq(wet, sr, (4000, 10000), 513, _room_gain(db, len(dry), sr, seconds=3), "side")
+    y = _room_mix(dry, wet, ref, sr, positions, drums)
+    _room_restore(y, ref, sr, loc, mapped, consonants, controls, target)
+    _room_match(y, sr, target)
+    return y
+
+
 def apply_full_mix_cleanup_vocal_dance(
     x, x_ref, sr, comb_firs, varispeed_pct=1.25, os_factor=8, no_limiter=False,
     seed=2026, *, section_tonal_matching=False, source_aware_treble=False, section_grid_offset=0,
+    attack_source=None, room_preset="off", room_stems=None,
 ):
     y = apply_linear_phase_fir(x, comb_firs)
     if source_aware_treble:
         y = reference_aware_air(y, x_ref, sr, os_factor)
     else:
         y = vocal_dance_hf_regenerate(y, sr, xover_hz=11200.0, replace_frac=0.82, air_mix=1.06, os_factor=os_factor)
-    y = analog_allpass_cascade(
-        y, sr,
-        freqs_L=(2600.0, 4100.0, 5400.0, 9100.0, 13600.0),
-        freqs_R=(2600.0, 4100.0, 5850.0, 9800.0, 14500.0),
-        q=0.68
-    )
+    left = (2600.0, 4100.0, 5400.0, 9100.0, 13600.0)
+    right = (2600.0, 4100.0, 5850.0, 9800.0, 14500.0)
+    if room_preset != "off":
+        left = right = (2600.0, 4100.0, 5625.0, 9450.0, 14050.0)
+    y = analog_allpass_cascade(y, sr, freqs_L=left, freqs_R=right, q=0.68)
     y = time_domain_slow_mastering_breath(y, sr, max_db=0.35, seed=seed)
     live_ir = make_diffused_stereo_ir(sr, rt60_s=0.14, predelay_ms=5.5, hp_hz=380.0, lp_hz=min(8200.0, sr * 0.42), seed=303)
     y = apply_stereo_ir(y, live_ir, wet=0.022)
@@ -1913,8 +2295,11 @@ def apply_full_mix_cleanup_vocal_dance(
         y = vocal_dance_multiband_glue(y, sr)
     y = dual_mono_console_eq_tolerance(y, sr)
     y = stereo_linked_lanczos8_timing_breath(
-        y, sr, max_rate=0.0009, varispeed_pct=varispeed_pct, phrase_pct=0.0, bar_pct=0.0, seed=seed + 5145
+        y, sr, max_rate=0.0009, varispeed_pct=varispeed_pct, phrase_pct=0.0, bar_pct=0.0,
+        seed=seed + 5145, return_positions=attack_source is not None,
     )
+    if attack_source is not None:
+        y, positions = y
     M = 0.5 * (y[:, 0] + y[:, 1])
     S = 0.5 * (y[:, 0] - y[:, 1])
     S_sub = signal.sosfiltfilt(signal.butter(4, 90.0, btype="lowpass", fs=sr, output="sos"), S)
@@ -1928,6 +2313,8 @@ def apply_full_mix_cleanup_vocal_dance(
     else:
         y = linear_phase_vocal_dance_tonal_lock(y, x_ref, sr, fir_taps=2049)
     y = np.stack([0.988 * y[:, 0] + 0.012 * y[:, 1], 0.988 * y[:, 1] + 0.012 * y[:, 0]], axis=1)
+    if attack_source is not None:
+        _preserve_mix_attacks(y, x_ref, sr, positions, attack_source)
     rng = np.random.default_rng(seed + 6650)
     N = len(y)
     for ch in range(2):
@@ -1936,6 +2323,8 @@ def apply_full_mix_cleanup_vocal_dance(
         pink = signal.lfilter(b_lp, a_lp, w)
         pink *= (10.0 ** (-81.0 / 20.0)) / (np.sqrt(np.mean(pink ** 2)) + 1e-12)
         y[:, ch] += pink
+    if room_preset != "off":
+        return _apply_room_preset(y, x_ref, sr, positions, room_stems, room_preset)
     return y
 
 
@@ -2065,6 +2454,9 @@ def process_track(
     *,
     section_tonal_matching=False,
     source_aware_treble=False,
+    individual_stems=False,
+    transient_protection=False,
+    room_preset="off",
 ):
     """Core standalone processing entry point usable from CLI, batch mode, or local web UI."""
     os.makedirs(out_dir, exist_ok=True)
@@ -2089,16 +2481,41 @@ def process_track(
     else:
         active_profile = profile
         route_src = "explicit"
+    if room_preset not in ROOM_PRESETS:
+        raise ValueError(f"Unknown room preset {room_preset!r}. Choose from {ROOM_PRESETS}")
+    if room_preset != "off":
+        if active_profile != "vocal-dance" or not stems or skip_stem_reamp or skip_mix_cleanup:
+            raise ValueError("Room presets require Vocal Dance, aligned WAV stems and both processing passes")
+        if varispeed_pct is not None and float(varispeed_pct) != 0:
+            raise ValueError("Room presets require 0% varispeed")
+        if sr < 32000 or len(orig) < sr // 4:
+            raise ValueError("Room presets require at least 250 ms of audio at 32 kHz or higher")
+        if any(a.shape != (N, 2) or not np.isfinite(a).all() for a in (orig, *stems.values())):
+            raise ValueError("Room presets require finite mono or stereo audio")
+        varispeed_pct = 0.
+        individual_stems = transient_protection = True
+        section_tonal_matching = source_aware_treble = True
     req_section_tone = bool(section_tonal_matching)
     req_source_treble = bool(source_aware_treble)
     use_vocal_bus = active_profile == "vocal-dance" and not skip_mix_cleanup
     section_tonal_matching = bool(req_section_tone and use_vocal_bus)
     source_aware_treble = bool(req_source_treble and use_vocal_bus)
+    if transient_protection and not individual_stems:
+        raise ValueError("Transient protection requires --individual-stems")
+    if individual_stems and (active_profile != "vocal-dance" or skip_stem_reamp or not stems):
+        raise ValueError("Individual processing requires Vocal Dance with active, aligned WAV stems")
+    stem_stats = []
     variant = ""
     if section_tonal_matching:
         variant += "-Section-Tone"
     if source_aware_treble:
         variant += "-Source-Aware-Treble"
+    if individual_stems:
+        variant += "-Individual"
+    if transient_protection:
+        variant += "-Protected"
+    if room_preset != "off":
+        variant = f"-Room-{room_preset.title()}"
     stem_base += variant
 
     default_vs = {
@@ -2113,6 +2530,12 @@ def process_track(
     bpm_val = float(bpm) if bpm else estimate_bpm(orig, sr, drums_stereo=drums_stereo)
     cliff_hz, cliff_drop = detect_hf_cliff_hz(orig, sr)
     opt_tags = []
+    if room_preset != "off":
+        opt_tags.append(f"room={room_preset} ({_ROOM_RATIO:.0%} RMS)")
+    if individual_stems:
+        opt_tags.append("individual-stems")
+    if transient_protection:
+        opt_tags.append("transient-protection")
     if no_limiter:
         opt_tags.append("no-limiter")
     if section_tonal_matching:
@@ -2140,6 +2563,11 @@ def process_track(
         elif active_profile == "hiphop":
             print(f"2. Running 4-way exact Wiener split + {os_factor}x hip-hop per-stem studio chains (Vocals, Drums, Bass, Melodic)...")
             working = reamp_stems_hiphop(orig, sr, stems, os_factor=os_factor)
+        elif individual_stems:
+            print(f"2. Processing {len(stems)} individual stems on the original stereo mix...")
+            working, stem_stats = reamp_individual_stems(
+                orig, sr, stems, bpm_val, os_factor=os_factor, protect=transient_protection,
+            )
         elif active_profile == "vocal-dance":
             print(f"2. Running 4-way exact Wiener split + {os_factor}x vocal-dance per-stem studio chains (Vocals, Drums, Bass, Synth/Melodic)...")
             working = reamp_stems_vocal_dance(orig, sr, stems, bpm_val, os_factor=os_factor)
@@ -2164,10 +2592,18 @@ def process_track(
         if active_profile == "hiphop":
             return apply_full_mix_cleanup_hiphop(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
         if active_profile == "vocal-dance":
+            attack_source = None
+            if transient_protection:
+                attack_source = o_seg if drums_stereo is None else drums_stereo[grid_offset:grid_offset+len(o_seg)]
+            room_stems = None
+            if room_preset != "off":
+                room_stems = {name: stem[grid_offset:grid_offset + len(o_seg)]
+                              for name, stem in stems.items()}
             return apply_full_mix_cleanup_vocal_dance(
                 w_seg, o_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor,
                 no_limiter=no_limiter, seed=seg_seed, section_tonal_matching=section_tonal_matching,
                 source_aware_treble=source_aware_treble, section_grid_offset=grid_offset,
+                attack_source=attack_source, room_preset=room_preset, room_stems=room_stems,
             )
         if active_profile == "acoustic":
             return apply_full_mix_cleanup_acoustic(w_seg, sr, comb_firs, varispeed_pct=vs_pct, os_factor=os_factor, no_limiter=no_limiter, seed=seg_seed)
@@ -2235,6 +2671,11 @@ def process_track(
             "no_limiter": bool(no_limiter),
             "section_tonal_matching": section_tonal_matching,
             "source_aware_treble": source_aware_treble,
+            "individual_stems": individual_stems,
+            "transient_protection": transient_protection,
+            "room_preset": room_preset,
+            "room_rms_ratio": _ROOM_RATIO if room_preset != "off" else 0.,
+            "stem_details": stem_stats,
             "output_wav": out_wav,
             "bpm": bpm_val,
             "lufs_backend": lufs_backend,
@@ -2298,6 +2739,11 @@ def process_track(
         "no_limiter": bool(no_limiter),
         "section_tonal_matching": section_tonal_matching,
         "source_aware_treble": source_aware_treble,
+        "individual_stems": individual_stems,
+        "transient_protection": transient_protection,
+        "room_preset": room_preset,
+        "room_rms_ratio": _ROOM_RATIO if room_preset != "off" else 0.,
+        "stem_details": stem_stats,
         "output_wav": out_wav,
         "float32_wav": f32_wav,
         "mp3_path": mp3_path,
@@ -2333,7 +2779,7 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.7.1): Standalone Zero-Artifact Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.8.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
@@ -2355,6 +2801,13 @@ def main():
                     help="Vocal Dance: match tonal balance locally on a six-second grid")
     ap.add_argument("--source-aware-treble", action="store_true",
                     help="Vocal Dance: adapt high-frequency regeneration to the original mix (experimental)")
+    ap.add_argument("--room-preset", choices=ROOM_PRESETS, default="off",
+                    help="Vocal Dance with aligned stems: 16%% room, 0%% varispeed, individual stems, "
+                         "transient protection, section tone and source-aware treble")
+    ap.add_argument("--individual-stems", action="store_true",
+                    help="Vocal Dance: process each aligned stem separately against the original mix")
+    ap.add_argument("--transient-protection", action="store_true",
+                    help="Vocal Dance: protect individual stem attacks and match drum peaks (requires --individual-stems)")
     ap.add_argument("--no-limiter", action="store_true", help="Bypass mix-bus compression and final peak safety ceiling (wide dynamics for downstream mastering)")
     ap.add_argument("--also-float32", action="store_true", help="Also write an archival 32-bit float WAV in full mode")
     ap.add_argument("--mp3", action="store_true", help="Also encode a metadata-free 320 kbps MP3 in full mode (requires ffmpeg)")
@@ -2388,6 +2841,9 @@ def main():
                 no_limiter=args.no_limiter,
                 section_tonal_matching=args.section_tonal_matching,
                 source_aware_treble=args.source_aware_treble,
+                individual_stems=args.individual_stems,
+                transient_protection=args.transient_protection,
+                room_preset=args.room_preset,
                 also_float32=args.also_float32,
                 also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
@@ -2410,6 +2866,9 @@ def main():
             no_limiter=args.no_limiter,
             section_tonal_matching=args.section_tonal_matching,
             source_aware_treble=args.source_aware_treble,
+            individual_stems=args.individual_stems,
+            transient_protection=args.transient_protection,
+            room_preset=args.room_preset,
             also_float32=args.also_float32,
             also_mp3=args.mp3,
             force_python_lufs=args.python_lufs,

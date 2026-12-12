@@ -127,9 +127,21 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <label>Audition Ranges (seconds)</label>
         <input id="ranges" type="text" value="auto" placeholder="auto or 5-19,105-119">
       </div>
+      <div>
+        <label for="roomPreset">Room preset (Vocal Dance)</label>
+        <select id="roomPreset" aria-describedby="roomInfo">
+          <option value="off" selected>Off</option>
+          <option value="reference">Reference (53)</option>
+          <option value="balanced">Balanced (56)</option>
+          <option value="refined">Refined (58)</option>
+        </select>
+      </div>
     </div>
+    <div id="roomInfo" class="status" aria-live="polite"></div>
 
     <div style="margin-top:12px;">
+      <label class="check"><input id="individualStems" type="checkbox"> Process individual stems (Vocal Dance)</label>
+      <label class="check"><input id="transientProtection" type="checkbox"> Protect stem transients</label>
       <label class="check" id="sectionToneWrap"><input id="sectionTone" type="checkbox"> Section tonal matching (Vocal Dance)</label>
       <label class="check" id="sourceTrebleWrap"><input id="sourceTreble" type="checkbox"> Source-aware treble (Vocal Dance, experimental)</label>
       <label class="check"><input id="noLimiter" type="checkbox"> No limiter / bus compressor (wide dynamics)</label>
@@ -158,26 +170,66 @@ INDEX_HTML = r"""<!DOCTYPE html>
 
 <script>
 let jobId = null;
+let stemsReady = false;
 const mixInput = document.getElementById("mixFile");
 const stemInput = document.getElementById("stemFiles");
 const profileSelect = document.getElementById("profile");
+const roomSelect = document.getElementById("roomPreset");
+const varispeedInput = document.getElementById("varispeed");
+const skipStemBox = document.getElementById("skipStem");
 const skipMixBox = document.getElementById("skipMix");
+const individualBox = document.getElementById("individualStems");
+const transientBox = document.getElementById("transientProtection");
 const sectionToneBox = document.getElementById("sectionTone");
 const sourceTrebleBox = document.getElementById("sourceTreble");
 const btnAudition = document.getElementById("btnAudition");
 const btnFull = document.getElementById("btnFull");
 const runStatus = document.getElementById("runStatus");
 
-function syncVocalDanceControls() {
-  const prof = profileSelect.value || "auto";
-  const allow = (prof === "auto" || prof === "vocal-dance") && !skipMixBox.checked;
-  sectionToneBox.disabled = !allow;
-  sourceTrebleBox.disabled = !allow;
-  document.getElementById("sectionToneWrap").classList.toggle("disabled", !allow);
-  document.getElementById("sourceTrebleWrap").classList.toggle("disabled", !allow);
+const roomDescriptions = {
+  reference: "Reference uses the original room sound.",
+  balanced: "Balanced adjusts the treble in the room return.",
+  refined: "Refined adds reshaped reflections and vocal pre-delay to Balanced."
+};
+let manualSettings = null;
+function enableCheck(box, enabled) {
+  box.disabled = !enabled;
+  box.parentElement.classList.toggle("disabled", !enabled);
 }
-profileSelect.addEventListener("change", syncVocalDanceControls);
-skipMixBox.addEventListener("change", syncVocalDanceControls);
+function syncVocalDanceControls() {
+  const vocalProfiles = ["auto", "vocal-dance"];
+  const vocal = vocalProfiles.includes(profileSelect.value);
+  const allowStems = vocal && !skipStemBox.checked;
+  const allowMix = vocal && !skipMixBox.checked;
+  roomSelect.disabled = !allowStems || !allowMix;
+  if (roomSelect.disabled) roomSelect.value = "off";
+  const room = roomSelect.value !== "off";
+  const options = [individualBox, transientBox, sectionToneBox, sourceTrebleBox];
+  if (room && !manualSettings) {
+    manualSettings = {speed: varispeedInput.value, checks: options.map(box => box.checked)};
+    varispeedInput.value = "0";
+    options.forEach(box => { box.checked = true; });
+  } else if (!room && manualSettings) {
+    varispeedInput.value = manualSettings.speed;
+    options.forEach((box, i) => { box.checked = manualSettings.checks[i]; });
+    manualSettings = null;
+  }
+  for (const option of profileSelect.options) {
+    option.disabled = room && !vocalProfiles.includes(option.value);
+  }
+  varispeedInput.disabled = room;
+  enableCheck(skipMixBox, !room);
+  enableCheck(skipStemBox, !room);
+  enableCheck(individualBox, allowStems && !room);
+  enableCheck(transientBox, allowStems && individualBox.checked && !room);
+  enableCheck(sectionToneBox, allowMix && !room);
+  enableCheck(sourceTrebleBox, allowMix && !room);
+  document.getElementById("roomInfo").textContent = room
+    ? roomDescriptions[roomSelect.value] + " Uses 16% RMS ambience, 0% varispeed and all four Vocal Dance options. Load aligned WAV stems. Auto must detect Vocal Dance."
+    : "Room presets require aligned WAV stems, Vocal Dance (explicit or auto-detected) and both cleanup stages.";
+}
+[profileSelect, roomSelect, skipMixBox, skipStemBox, individualBox].forEach(control =>
+  control.addEventListener("change", syncVocalDanceControls));
 syncVocalDanceControls();
 
 function setStatus(msg, cls="") {
@@ -210,6 +262,9 @@ mixInput.addEventListener("change", async () => {
   const f = mixInput.files[0];
   if (!f) return;
   jobId = null;
+  stemsReady = false;
+  stemInput.value = "";
+  document.getElementById("stemInfo").textContent = "Optional (omit for full-mix mode)";
   document.getElementById("mixInfo").textContent = "Uploading " + f.name + "...";
   btnAudition.disabled = true; btnFull.disabled = true;
   try {
@@ -225,12 +280,14 @@ mixInput.addEventListener("change", async () => {
 stemInput.addEventListener("change", async () => {
   const files = Array.from(stemInput.files);
   if (!files.length) return;
+  stemsReady = false;
   document.getElementById("stemInfo").textContent = "Uploading " + files.length + " stem(s)...";
   try {
     for (let i = 0; i < files.length; i++) {
       document.getElementById("stemInfo").textContent = "Uploading stem " + (i + 1) + "/" + files.length + ": " + files[i].name;
       await uploadFile(files[i], "stem");
     }
+    stemsReady = true;
     document.getElementById("stemInfo").textContent = files.length + " stem(s) loaded";
   } catch (e) {
     setStatus(e.message, "err");
@@ -240,23 +297,30 @@ stemInput.addEventListener("change", async () => {
 async function runMode(mode) {
   if (!jobId) return;
   btnAudition.disabled = true; btnFull.disabled = true;
-  setStatus("Running " + mode + " pass locally on CPU... (typically 15 to 90 seconds)");
+  setStatus("Running " + mode + " pass locally. Processing individual stems can take several minutes.");
   try {
+    const enabled = box => box.checked && (!box.disabled || roomSelect.value !== "off");
+    if (enabled(individualBox) && !stemsReady) {
+      throw new Error("Load all aligned WAV stems before processing individual stems or using a room preset.");
+    }
     const payload = {
       job_id: jobId,
       mode,
       profile: document.getElementById("profile").value || "auto",
       target_stem: document.getElementById("targetStem").value.trim() || "auto",
-      varispeed_pct: document.getElementById("varispeed").value !== "" ? parseFloat(document.getElementById("varispeed").value) : null,
+      varispeed_pct: varispeedInput.value !== "" ? parseFloat(varispeedInput.value) : null,
       bpm: document.getElementById("bpm").value ? parseFloat(document.getElementById("bpm").value) : null,
       audition_ranges: document.getElementById("ranges").value.trim() || "auto",
-      section_tonal_matching: !sectionToneBox.disabled && sectionToneBox.checked,
-      source_aware_treble: !sourceTrebleBox.disabled && sourceTrebleBox.checked,
+      room_preset: roomSelect.value,
+      individual_stems: enabled(individualBox),
+      transient_protection: enabled(transientBox),
+      section_tonal_matching: enabled(sectionToneBox),
+      source_aware_treble: enabled(sourceTrebleBox),
       no_limiter: document.getElementById("noLimiter").checked,
       also_float32: document.getElementById("float32").checked,
       also_mp3: document.getElementById("alsoMp3").checked,
-      skip_stem_reamp: document.getElementById("skipStem").checked,
-      skip_mix_cleanup: document.getElementById("skipMix").checked,
+      skip_stem_reamp: skipStemBox.checked,
+      skip_mix_cleanup: skipMixBox.checked,
     };
     const r = await fetch("/api/run", {
       method: "POST",
@@ -267,6 +331,9 @@ async function runMode(mode) {
     if (!r.ok || d.error) throw new Error(d.error || "Processing failed");
     renderResult(d);
     const activeOpts = [];
+    if (d.result.room_preset && d.result.room_preset !== "off") activeOpts.push("room-" + d.result.room_preset);
+    if (d.result.individual_stems) activeOpts.push("individual-stems");
+    if (d.result.transient_protection) activeOpts.push("transient-protection");
     if (d.result.section_tonal_matching) activeOpts.push("section-tonal-matching");
     if (d.result.source_aware_treble) activeOpts.push("source-aware-treble");
     if (d.result.no_limiter) activeOpts.push("no-limiter");
@@ -494,6 +561,9 @@ class Handler(BaseHTTPRequestHandler):
                         mode=body.get("mode", "audition"),
                         skip_stem_reamp=bool(body.get("skip_stem_reamp", False)),
                         skip_mix_cleanup=bool(body.get("skip_mix_cleanup", False)),
+                        room_preset=body.get("room_preset", "off"),
+                        individual_stems=bool(body.get("individual_stems", False)),
+                        transient_protection=bool(body.get("transient_protection", False)),
                         section_tonal_matching=bool(body.get("section_tonal_matching", False)),
                         source_aware_treble=bool(body.get("source_aware_treble", False)),
                         no_limiter=bool(body.get("no_limiter", False)),
@@ -507,6 +577,8 @@ class Handler(BaseHTTPRequestHandler):
                     "mp3_name": os.path.basename(res["mp3_path"]) if res.get("mp3_path") else None,
                     "log": buf.getvalue(),
                 })
+            except ValueError as exc:
+                self._send_json({"error": str(exc), "log": buf.getvalue()}, 400)
             except Exception as exc:
                 self._send_json({"error": str(exc), "log": buf.getvalue()}, 500)
             return

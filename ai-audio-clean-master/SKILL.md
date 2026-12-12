@@ -1,28 +1,18 @@
 ---
 name: ai-audio-clean-master
 description: >-
-  Clean and naturalize AI-generated audio tracks using a zero-artifact,
-  reference-audiophile time-domain analog stem re-amping and zero-STFT-framing
-  linear-phase mastering chain (87.5%-overlap vocal-guarded exact additive
-  Wiener stem split, sub-protected M/S 4x oversampled Class-A saturation,
-  Lanczos-4 Juno-style BBD chorus, 4097-tap linear-phase FIR stationary comb
-  flattening + reference-sparkle trim, envelope-gated harmonic air exciter,
-  analog allpass cascade, stereo-linked Lanczos-8 timing breath, and 1-LSB TPDF
-  dither). Use when the user asks to clean, naturalize, de-artifact, or master
-  an electronic or vocal track to preserve studio sound quality while reducing
-  measurable AI-audio signatures and stripping source metadata.
+  Clean and master local WAV mixes and aligned stems. Use for audio cleanup,
+  loudness-matched auditions, tonal matching, transient protection, optional
+  Vocal Dance room ambience and verified 24-bit WAV exports.
 metadata:
-  version: "2.7.1"
-  short-description: Zero-artifact audiophile time-domain cleanup & linear-phase analog mastering
+  version: "2.8.0"
+  short-description: Local stem processing, stereo cleanup and 24-bit mastering
 ---
 
 # De-AI Audio Master (`ai-audio-clean-master`)
 
-Clean and naturalize a stereo mix (with or without stems) so it sounds virtually
-indistinguishable from the original (zero watery artifacts, zero mix balance
-drift, zero chunk seams) while reducing measurable AI-audio artifacts (stationary
-vocoder comb, high-frequency bandwidth cliff, static high-frequency phase locks,
-rigid machine timing, and leftover generator metadata).
+Preserve the source mix, stereo image and dynamics. Compare the processed audio
+with the original at matched loudness and report audible limitations.
 
 ## Non-Negotiable Rules
 
@@ -40,6 +30,9 @@ Collect from the user (or infer from the workspace):
 - Genre profile (`--profile auto` by default, which inspects fullband and `2-16 kHz` stem energy, or falls back to a stereo-only spectral/transient classifier when no stems are present, to pick `electronic`, `vocal-dance`, `rock`, `hiphop`, or `acoustic`; or pass any profile explicitly)
 - Optional `--varispeed-pct` (defaults to `0.0` for `electronic` and `acoustic`, `+1.25` for `vocal-dance`, `+1.15` for `rock`, and `+1.10` for `hiphop`; pass `--varispeed-pct 0` if exact original pitch/duration is needed for video sync or DAW stem alignment)
 - For the Vocal Dance profile, `--section-tonal-matching` enables power-normalized local stereo-linked tonal matching on a 6-second grid. The independent experimental `--source-aware-treble` option weights spectral flatness by each channel's energy in the 5.5–10 kHz band so silent channels do not suppress restoration. It uses activity gating and an equal-power blend above 11.2 kHz. Both options default to off and can be combined in audition or full mode.
+- With aligned Vocal Dance WAV stems, use `--individual-stems` for role-specific processing and add `--transient-protection` to protect attacks. Both default to off. Verify matching sample rates, frame counts and musical alignment.
+- For the optional 16% room sound, select `--room-preset reference` (53), `--room-preset balanced` (56) or `--room-preset refined` (58). Reference separates the vocal and instrument rooms. Balanced also trims excess 4–10 kHz side energy in the room return. Refined adds softer early instrumental reflections and 44 ms of vocal pre-delay. The default is `off`.
+- Room presets need a Vocal Dance mix, active non-bass stems and a sample rate of at least 32 kHz. They set 0% varispeed and enable both matching options, individual stem processing and transient protection. Leave the stem and mix passes enabled. The 16% refers to the wet-to-dry RMS ratio before summing. Use the same preset for audition and export. Check the vocal consonants, drums, room decay and mono image on the final render. Report the preset and measured results for that file only.
 - Optional `--no-limiter` flag to bypass mix-bus compression and the final 8x peak-safety ceiling (ideal when you want untouched peak dynamics or plan to apply your own mastering limiter in a DAW)
 - Optional `--mp3` flag in `full` mode to also encode a metadata-free 320 kbps MP3 alongside the 24-bit WAV (requires `ffmpeg`)
 - Optional audition ranges (`--audition-ranges auto` by default, which picks an exposed opening, strongest hook, and densest chorus; or pass explicit ranges like `32-46,110-122`)

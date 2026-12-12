@@ -52,6 +52,30 @@ deai-master-ui --open
 
 The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optional stems, profile (`Auto`, `Electronic / Synth`, `Vocal Dance / Pop-EDM`, `Rock / Guitar Band`, `Hip-Hop / R&B / Vocal-Drum`, or `Acoustic / Jazz / Classical`), and optional `No limiter / bus compressor` mode, plays the loudness-matched A/B audition right in the browser with jump buttons for each pair, prints the QA table, and exports the final 24-bit WAV (plus optional 32-bit float WAV and metadata-free 320 kbps MP3).
 
+### Vocal Dance stems and room presets (v2.8.0)
+
+Use `--individual-stems` to process aligned stems by instrument role. The original mix stays in the signal path. The engine adds only the change from each stem, with a combined RMS limit of 6% of the original mix. Add `--transient-protection` to reduce processing around attacks and correct drum peaks using the stereo timing map.
+
+Choose a room preset in the local UI or pass `--room-preset` when auditioning or exporting. These examples use the same source and stems.
+
+```bash
+deai-master --input "mix.wav" --stems-dir "mix Stems" --profile vocal-dance --room-preset refined --mode audition
+deai-master --input "mix.wav" --stems-dir "mix Stems" --profile vocal-dance --room-preset refined --mode full
+```
+
+| Preset | What you hear |
+| --- | --- |
+| `off` (default) | Keeps previous settings and allows individual controls. |
+| `reference` (53) | Separate vocal and instrument rooms with drum ducking. The bass stem stays dry. |
+| `balanced` (56) | Adds a section-dependent cut of up to 0.75 dB at 4–10 kHz in the room side channel when it exceeds the original. |
+| `refined` (58) | Builds on Balanced with 44 ms vocal pre-delay and softer early instrument reflections. The decay receives the energy removed from the first 40 ms. |
+
+All three enabled presets set the room return to 16% of the dry signal's RMS after filtering and ducking, before summing. They enable individual stems, transient protection, section tonal matching, source-aware treble and 0% varispeed. They preserve duration and use a shared stereo timing map. The mix still receives normal peak protection unless you explicitly pass `--no-limiter`. Check drum definition, vocal clarity and the mono sum before choosing a preset.
+
+Use a Vocal Dance mix and synchronized WAV stems with the same start time, sample rate (at least 32 kHz) and frame count. Include audible non-bass material. The tool checks sample rate and length. Confirm the musical alignment by ear. Auto must detect Vocal Dance if selected. Skipping either processing stage or requesting nonzero varispeed with a room preset raises an error.
+
+The preset numbers refer to the listening comparisons that informed the designs. The engine measures each input directly, so a new export can differ from a saved comparison. Auditions calculate room corrections from their own excerpts. Each preset gets its own filename and a summary with `room_preset`, `room_rms_ratio` and per-stem details.
+
 ### Vocal Dance tone and treble controls (v2.7.0 / v2.7.1)
 
 With the default settings, Vocal Dance uses the v2.6.2 whole-track tonal match and high-frequency regeneration. The CLI and local web UI offer two independent options.
@@ -195,6 +219,9 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 │   ├── codex.md
 │   └── models.md
 ├── tests/
+│   ├── test_individual_stems.py       # Instrument roles, attack protection and return levels
+│   ├── test_room_presets.py           # Presets, format, timing and validation
+│   ├── test_room_ui.py                # Local UI controls and request handling
 │   ├── test_peak_safety.py            # Intersample peaks, gain matching and bypass
 │   ├── test_regression.py             # 5-archetype synthetic & real-track regression suite
 │   └── test_vocal_dance_options.py    # Tone, treble, CLI and web UI
