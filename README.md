@@ -1,5 +1,7 @@
 # De-AI Audio Master
 
+This branch includes the [v2.9.0 beta Vocal Dance experiments](experiments/v290/README.md). Run them from the checkout. The installed command and local UI still use v2.8.0.
+
 > **Work in progress:** This tool has been verified on electronic/synth, vocal-led dance/EDM, guitar-driven rock, and vocal/drum-driven hip-hop tracks, and includes an `acoustic` archetype for unplugged, jazz, and classical mixes. Always run the audition pass first and trust your ears.
 
 A standalone, 100% local Python DSP tool for cleaning up common technical artifacts in AI-generated tracks (from tools like Suno or Udio) without wrecking the mix.
