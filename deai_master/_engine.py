@@ -1163,13 +1163,16 @@ def reamp_individual_stems(orig, sr, stems, bpm, os_factor=8, protect=False):
     mix_rms = float(np.sqrt(np.mean(orig ** 2)))
     total = np.zeros_like(orig)
     stats = []
-    for name, dry in sorted(stems.items()):
+    # Sorting materialized items would decode and retain every stem at once.
+    for name in sorted(stems):
+        dry = stems[name]
         role = individual_stem_role(name)
         share, budget, reference = _STEM_RECIPES[role]
         rms = float(np.sqrt(np.mean(dry ** 2)))
         row = {"stem": name, "role": role, "active": False}
         stats.append(row)
         if rms <= 1e-6 or mix_rms <= 1e-6:
+            del dry
             continue
         rel_db = 20 * math.log10(rms / mix_rms)
         scale = float(np.clip(1.0 + 0.025 * (rel_db - reference), 0.78, 1.12))
@@ -1187,7 +1190,7 @@ def reamp_individual_stems(orig, sr, stems, bpm, os_factor=8, protect=False):
         row["return_rms_ratio"] = round(float(np.sqrt(np.mean(delta ** 2))) / rms, 6)
         print("  Individual:", json.dumps(row))
         total += delta
-        del delta
+        del delta, dry
     total *= min(1.0, 0.06 * mix_rms / max(float(np.sqrt(np.mean(total ** 2))), 1e-12))
     total += orig
     return total, stats

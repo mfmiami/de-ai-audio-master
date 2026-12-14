@@ -1,4 +1,6 @@
-# Vocal Dance comparisons for v2.9.0
+# Vocal Dance comparisons
+
+The released v2.9.0 series includes 07 and 11–40. The additional versions from 42 onward in the table below are local experiments. Run them from this checkout or a package built from it. The standard mastering presets are unchanged.
 
 Use this local runner to compare numbered treatments at the original mix's integrated loudness. It keeps global varispeed at 0% and sets the room return to 16% of the dry signal's RMS before summing. The engine still applies small stereo-linked timing changes.
 
@@ -32,6 +34,24 @@ Use descriptive filenames with exactly one lead vocal and one drum stem, such as
 | 33–34 | Control stereo spread at attacks. Version 34 also adjusts width in the 1–4 and 10–16 kHz bands. |
 | 35–38 | Reduce room energy around consonants, narrow the room sides or duck the return under vocals. Version 38 combines these with width and dynamics corrections. |
 | 39–40 | Start from 34 and adjust timing within 32-beat phrases or alternating beat pairs. Both require a stable kick grid and complete beat groups. |
+| 42 | Start from 38. Match the original's local mid and side energy in eight bands. Restore the attack of the drums while protecting overlapping vocal consonants. |
+| 44 | Start from 42. Follow the original bass envelope below 145 Hz, then correct the remaining level difference at drum crests with a short stereo gain envelope. |
+| 49 | Before the room return, blend 88% of the time-aligned, loudness-matched mix with 12% of the processed direct signal. Apply the room, stereo, tone and drum stages from 38, 42 and 44. |
+| 57 | Start from 49. Match the 1.4–5.8 kHz vocal presence band using the lead stem to guide the adjustment, then restore body and short peaks. |
+| 58 | Start from 49. Match nine narrower bands from 320 Hz to 16.6 kHz, allowing slower adjustments in lower bands. |
+| 59 | Apply a warm tilt to 57. Lift 70–340 Hz by 0.16 dB and 1.35–3.3 kHz by 0.095 dB. Ease 5.85–12.1 kHz by 0.18 dB and 12.1–21.7 kHz by 0.32 dB. Recheck the drum peaks and loudness. |
+| 69 | Warm finish from 59 with a 12 ms opening fade and 24 ms closing fade. |
+| 70 | Neutral finish from 57 with the same fades. |
+| 73 | Start from 70 and change the direct blend before the room return. Use 34% processed sound below 760 Hz, 5.5% from 760 Hz to 6.85 kHz and 16.5% above. This keeps the vocal range close to the original. |
+| 74 | Use a lighter 6.5% processed share on the direct signal and the vocal adjustment from 57. Vary the warm EQ with brightness, reduce its effect on hits and consonants, and apply both edge fades. |
+| 75 | Use the same adaptive warmth and fades as 74 with the 12% processed share from 57. |
+| 84 | Start from 73. Match the first 25 ms of drum hits by adjusting the signal below 705 Hz by at most 0.92 dB. Protect loud peaks, skip hits with too little bass and check peaks and loudness again. |
+
+For a local comparison, use `--versions 69 70`. Both prints begin and end at zero. All samples between the two short fades are preserved from their respective parents. For seamless transitions or loops, compare 59 and 57 without these fades. These experimental finishes keep 38's timing and room setting. Compare the sustained bass, the start of each kick and the clarity of the vocal. The lowest tonal error and the closest drum peaks can occur on different prints.
+
+To compare a uniform blend with a three-band blend, use `--versions 70 73`. Version 73 filters only the difference between the processed and aligned direct signals. Both channels use the same centered filters. The three shares describe the passbands, with smooth transitions at the crossover frequencies. They do not change the room send. The JSON report lists the two crossover frequencies and the three shares from low to high.
+
+To check drum definition, use `--versions 73 84`. Both use the same three-band blend, room level and short fades. Listen for the weight of the kick behind the vocal and compare the peak and 25 ms measurements below. The 0.92 dB limit applies to the bass correction itself, before the subsequent peak and loudness adjustments.
 
 The runner rebuilds prerequisite versions in memory, including intermediate 24-bit rounding. You can request one version directly. Long tracks and large stem sets can require several GB of RAM. Timing experiments stop if they exceed 20 ms of displacement or 3.5 cents of local rate change.
 
@@ -40,5 +60,7 @@ The runner rebuilds prerequisite versions in memory, including intermediate 24-b
 Each successful version writes a full-length stereo PCM 24-bit WAV and a JSON report, such as `19.wav` and `19.json`. Use a new output directory for repeat runs. Existing outputs are protected. If a later comparison fails, earlier completed files remain.
 
 The runner rejects clipped prints, true peaks over −1 dBTP in either FFmpeg or the 8× check, and loudness differences over 0.05 LU. A loud source may leave insufficient headroom. Reports include the file SHA-256, loudness, true peak, timing, tonal and width changes, and event-based errors against the original mix. Missing event measurements appear as `null`. Use these measurements alongside listening tests. The runner makes no network requests or predictions about third-party scores.
+
+Compare `drum90` with `rms25_p90` and `crest25_p90`. The first measures peak differences around up to 200 strong hits. The other two measure RMS level and crest factor differences over the first 25 ms of all drum attacks above −38 dBFS in the reference mix, excluding the first and last 100 ms. Each value is a 90th-percentile absolute error in dB. A matched peak can hide a change in the body of the hit. See `active_hits_25ms` for the sample count.
 
 From a source checkout, run the tests with `python -m unittest discover -s tests` and `python tests/test_regression.py`.

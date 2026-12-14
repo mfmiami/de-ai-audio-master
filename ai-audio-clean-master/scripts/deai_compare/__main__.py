@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--bpm", type=float, required=True, help="Track tempo (30–240 BPM)")
     parser.add_argument("--versions", type=int, nargs="+", choices=VERSIONS, required=True,
-                        metavar="ID", help="One or more comparisons, 07 or 11–40")
+                        metavar="ID", help="One or more comparisons, 07, 11–40, 42, 44, 49, 57–59, 69, 70, 73–75 or 84")
     parser.add_argument("--backbeat-start", type=float, default=0.,
                         help="Earliest time in seconds for version 40's alternating beats")
     args = parser.parse_args()

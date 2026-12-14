@@ -59,7 +59,13 @@ The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optiona
 
 ### Vocal Dance comparisons (v2.9.0)
 
-Use `deai-master-compare` to compare a treatment with its control. For example, try 19 for protected parallel compression, 34 for frequency-dependent stereo balance and 38 for a room return that responds to the lead vocal. Each comparison uses 0% global varispeed and a 16% wet-to-dry RMS ratio. The [comparison guide](ai-audio-clean-master/COMPARISONS.md) covers all 31 options, including the 07 control.
+Use `deai-master-compare` to compare a treatment with its control. For example, try 19 for protected parallel compression, 34 for frequency-dependent stereo balance and 38 for a room return that responds to the lead vocal. Each comparison uses 0% global varispeed and a 16% wet-to-dry RMS ratio. The [comparison guide](ai-audio-clean-master/COMPARISONS.md) covers the 31 released options, including the 07 control, and the additional local experiments in this checkout.
+
+To compare the experimental finishes from this branch, use the repository command below. Version 70 applies a uniform direct blend. Version 73 varies the blend across the bass, vocal range and treble. Version 84 adds bass correction around drum hits. The JSON reports include drum peak, 25 ms RMS and crest factor errors.
+
+```bash
+python -m experiments.v290 --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 70 73 84 --out-dir out/fidelity
+```
 
 Supply the track tempo and aligned 48 kHz stereo WAVs with the same frame count in whole 20 ms blocks. Include one lead vocal and one drum stem. The command writes a full-length 24-bit WAV and a JSON measurement report for each requested version. It checks true peak and loudness before writing and preserves existing files.
 

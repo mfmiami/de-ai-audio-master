@@ -34,6 +34,34 @@ class ComparisonIOTests(unittest.TestCase):
             self.assertEqual(set(selected), {"Kick.WAV", "Lead Vox.wav"})
             self.assertIs(cleanup.call_args.kwargs["attack_source"], selected["Kick.WAV"])
 
+    def test_reamp_reads_one_validated_stem_at_a_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            mix = np.ones((960, 2)) * .1
+            for name in ("Synth.wav", "Lead Vox.wav", "Drums.wav"):
+                sf.write(folder / name, mix, SR)
+            stems = Stems(folder, len(mix))
+            events = []
+            read = stems._read
+
+            def observe(path):
+                events.append(("read", path.name))
+                return read(path)
+
+            def process(audio, role, *args):
+                events.append(("process", role))
+                return audio.copy()
+
+            stems._read = observe
+            with patch.object(dsp, "_individual_wet", side_effect=process):
+                dsp.reamp_individual_stems(mix, SR, stems, 128)
+            self.assertEqual(events, [
+                ("read", "Drums.wav"), ("process", "drums"),
+                ("read", "Lead Vox.wav"), ("process", "lead"),
+                ("read", "Synth.wav"), ("process", "synth")])
+            with self.assertRaises(KeyError):
+                _ = stems["../outside.wav"]
+
     def test_rejects_source_and_nonfinite_stems(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
