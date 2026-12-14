@@ -1,6 +1,7 @@
 """Input selection and failed-write handling for Vocal Dance comparisons."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import errno
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,10 +10,24 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
+from experiments.v290.__main__ import _print_comparison
 from experiments.v290.render import SR, Stems, _write_pair, dsp, output_paths, studio
 
 
 class ComparisonIOTests(unittest.TestCase):
+    def test_pair_shows_counts_and_errors_in_fixed_order_with_missing_measurements(self):
+        stream = io.StringIO()
+        row = dict(hits=0, drum90=None, active_hits_25ms=5, rms25_p90=.4567,
+                   crest25_p90=.23, tone=.0149)
+        with redirect_stdout(stream):
+            _print_comparison({73: row})
+            _print_comparison({70: row, 84: row})
+            self.assertEqual(stream.getvalue(), "")
+            _print_comparison({84: dict(row, rms25_p90=0., tone=None), 73: row})
+        lines = stream.getvalue().splitlines()
+        self.assertEqual(lines[2].split(), ["73", "0", "n/a", "5", "0.457", "0.230", "0.015"])
+        self.assertEqual(lines[3].split(), ["84", "0", "n/a", "5", "0.000", "0.230", "n/a"])
+
     def test_dry_mix_uses_validated_stems_and_drum_role(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "Stems [Live]"
@@ -33,6 +48,34 @@ class ComparisonIOTests(unittest.TestCase):
             self.assertIs(reamp.call_args.args[0], mix)
             self.assertEqual(set(selected), {"Kick.WAV", "Lead Vox.wav"})
             self.assertIs(cleanup.call_args.kwargs["attack_source"], selected["Kick.WAV"])
+
+    def test_reamp_reads_one_validated_stem_at_a_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            mix = np.ones((960, 2)) * .1
+            for name in ("Synth.wav", "Lead Vox.wav", "Drums.wav"):
+                sf.write(folder / name, mix, SR)
+            stems = Stems(folder, len(mix))
+            events = []
+            read = stems._read
+
+            def observe(path):
+                events.append(("read", path.name))
+                return read(path)
+
+            def process(audio, role, *args):
+                events.append(("process", role))
+                return audio.copy()
+
+            stems._read = observe
+            with patch.object(dsp, "_individual_wet", side_effect=process):
+                dsp.reamp_individual_stems(mix, SR, stems, 128)
+            self.assertEqual(events, [
+                ("read", "Drums.wav"), ("process", "drums"),
+                ("read", "Lead Vox.wav"), ("process", "lead"),
+                ("read", "Synth.wav"), ("process", "synth")])
+            with self.assertRaises(KeyError):
+                _ = stems["../outside.wav"]
 
     def test_rejects_source_and_nonfinite_stems(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -4,6 +4,8 @@ The dry mix and the room return stay in floating point until the first print.
 Each refinement starts from the decoded 07 print, including its dither.
 """
 
+from collections import ChainMap
+
 import numpy as np
 from scipy import signal
 from scipy.interpolate import PchipInterpolator
@@ -14,13 +16,18 @@ from . import dsp
 from .common import SR, amp, db, rms, match, local_error, active_bands, powers, printed
 
 
-def dry_mix(x: np.ndarray, stem, bpm: float, target: float) -> np.ndarray:
+def dry_mix(x: np.ndarray, stem, bpm: float, target: float, *, details=None) -> np.ndarray:
     """Run the Vocal Dance chain up to the pre-room level match, without printing."""
-    stems = dict(stem.items())
-    drums = stems[stem.require("drums").name]
+    # Reuse the same drum take for the final attack pass. Other validated
+    # stems are decoded only when the engine is ready to process them.
+    drum_name = stem.require("drums").name
+    drums = stem[drum_name]
+    stems = ChainMap({drum_name: drums}, stem)
 
     kernels = dsp.build_linear_phase_comb_fir(x, SR, max_cut_db=2.8)
-    working, _ = dsp.reamp_individual_stems(x, SR, stems, bpm, os_factor=8, protect=True)
+    working, rows = dsp.reamp_individual_stems(x, SR, stems, bpm, os_factor=8, protect=True)
+    if details is not None:
+        details[:] = rows
     del stems
     dry = dsp.apply_full_mix_cleanup_vocal_dance(
         working, x, SR, kernels, varispeed_pct=0.0, os_factor=8,

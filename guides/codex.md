@@ -63,11 +63,11 @@ Full render after listening:
 
 ## 6. Compare Vocal Dance treatments
 
-With the v2.9.0 folder installed, try the following prompt.
+With the full v2.10.0 folder installed, compatible Vocal Dance sessions default to 84. Set the profile explicitly for a known Vocal Dance track. Choose 73 to skip the extra drum correction.
 
-> Use `$ai-audio-clean-master` to compare Vocal Dance versions 19, 34 and 38 on my 48 kHz mix and matching stems. Check the tempo and alignment, keep 16% room ambience and 0% global varispeed, and export the full-length 24-bit WAVs with measurement reports to a new directory.
+> Use `$ai-audio-clean-master` to compare Vocal Dance versions 73 and 84 on my 48 kHz mix and matching stems. Check the tempo and alignment, keep 16% room ambience and 0% global varispeed, and export the full-length 24-bit WAVs with measurement reports to a new directory.
 
-See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem requirements and the numbered treatments. FFmpeg is required. The regular audition and mastering workflow is unchanged.
+See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem requirements and the numbered treatments. FFmpeg is required. The main script accepts `--fidelity 84`, `--fidelity 73` and `--fidelity classic`. For 84 and 73 it renders the whole song in memory before taking its audition excerpts.
 
 ## 7. Practical notes
 

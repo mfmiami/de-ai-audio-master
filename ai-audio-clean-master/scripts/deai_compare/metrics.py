@@ -74,14 +74,39 @@ def _voice_levels(mix, events):
     return 10 * np.log10(out + 1e-12)
 
 
-def _voice_errors(x, y, drums, lead, pos):
+def _attack_shape(x, y, drum_times, pos):
+    """Energy and crest error over the first 25 ms of active drum attacks.
+
+    A master can match the tallest peak and still change the body of the hit.
+    Keep the full stem event set here, separate from _drum_errors' top 200.
+    """
+    width = SR // 40
+    src = drum_times[(drum_times > SR // 10) & (drum_times < len(x) - SR // 10)]
+    dst = np.searchsorted(pos, src)
+    valid = dst + width <= len(y)
+
+    def levels(audio, times):
+        energy = np.empty((len(times), 2))
+        for row, i in zip(energy, times, strict=True):
+            block = audio[i:i + width]
+            row[:] = np.mean(block ** 2), np.max(abs(block)) ** 2
+        return 10 * np.log10(energy + 1e-20)
+
+    original = levels(x, src[valid])
+    master = levels(y, dst[valid])
+    active = original[:, 0] > -38.
+    rms, peak = (master[active] - original[active]).T
+    return dict(active_hits_25ms=len(rms), rms25_p90=_percentile(rms, 90),
+                crest25_p90=_percentile(peak - rms, 90))
+
+
+def _voice_errors(x, y, drum_times, lead, pos):
     events = _lead_events(lead)
     mapped = np.searchsorted(pos, events)
     valid = (mapped >= 10 * _HOP) & (mapped + 35 * _HOP <= len(y))
     events, mapped = events[valid], mapped[valid]
 
     # Coincidence uses all drum attacks, independently of the peak-error subset.
-    drum_times, _ = dsp._stem_attacks(drums, SR)
     near = (np.searchsorted(drum_times, events + 5 * _HOP, side="right")
             > np.searchsorted(drum_times, events - 5 * _HOP))
     ref = _voice_levels(x, events)
@@ -150,7 +175,9 @@ def measure(x, y, drums, lead, pos):
         _, error, use = local_error(x, y, pos)
         level = _percentile(error[use], 95)
 
+    drum_times, _ = dsp._stem_attacks(drums, SR)
     return dict(tone=tone, width_p95_pp=width, rms400_p95=level,
                 **_drum_errors(x, y, drums, pos),
-                **_voice_errors(x, y, drums, lead, pos),
+                **_attack_shape(x, y, drum_times, pos),
+                **_voice_errors(x, y, drum_times, lead, pos),
                 **_spectral(x, y))

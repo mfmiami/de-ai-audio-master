@@ -21,6 +21,7 @@ from contextlib import redirect_stdout
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from deai_master import __version__
 from deai_master.cli import process_track
 
 JOBS_ROOT = os.path.join(tempfile.gettempdir(), "deai_audio_master_ui")
@@ -112,12 +113,21 @@ INDEX_HTML = r"""<!DOCTYPE html>
         </select>
       </div>
       <div>
+        <label for="fidelity">Vocal Dance finish</label>
+        <select id="fidelity" aria-describedby="fidelityInfo">
+          <option value="auto" selected>Auto · 84 when supported</option>
+          <option value="84">84 · Three-band + drum correction</option>
+          <option value="73">73 · Three-band only</option>
+          <option value="classic">Classic · Manual settings</option>
+        </select>
+      </div>
+      <div>
         <label>Target Stem (electronic mode)</label>
         <input id="targetStem" type="text" value="auto" placeholder="auto, Synth, Keyboard...">
       </div>
       <div>
         <label>Varispeed % (blank = profile default)</label>
-        <input id="varispeed" type="number" step="0.05" placeholder="0 (elec/acoust) / +1.25 (vocal-dance) / +1.15 (rock) / +1.10 (hiphop)">
+        <input id="varispeed" type="number" step="0.05" placeholder="0 (84/73/elec/acoust) / +1.25 (classic vocal-dance) / +1.15 (rock) / +1.10 (hiphop)">
       </div>
       <div>
         <label>BPM (blank = auto)</label>
@@ -128,7 +138,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         <input id="ranges" type="text" value="auto" placeholder="auto or 5-19,105-119">
       </div>
       <div>
-        <label for="roomPreset">Room preset (Vocal Dance)</label>
+        <label for="roomPreset">Room preset (Classic only)</label>
         <select id="roomPreset" aria-describedby="roomInfo">
           <option value="off" selected>Off</option>
           <option value="reference">Reference (53)</option>
@@ -137,6 +147,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
         </select>
       </div>
     </div>
+    <div id="fidelityInfo" class="status" aria-live="polite"></div>
     <div id="roomInfo" class="status" aria-live="polite"></div>
 
     <div style="margin-top:12px;">
@@ -174,6 +185,8 @@ let stemsReady = false;
 const mixInput = document.getElementById("mixFile");
 const stemInput = document.getElementById("stemFiles");
 const profileSelect = document.getElementById("profile");
+const fidelitySelect = document.getElementById("fidelity");
+const limiterBox = document.getElementById("noLimiter");
 const roomSelect = document.getElementById("roomPreset");
 const varispeedInput = document.getElementById("varispeed");
 const skipStemBox = document.getElementById("skipStem");
@@ -196,39 +209,62 @@ function enableCheck(box, enabled) {
   box.disabled = !enabled;
   box.parentElement.classList.toggle("disabled", !enabled);
 }
+function fixedFinish() {
+  return ["73", "84"].includes(fidelitySelect.value);
+}
 function syncVocalDanceControls() {
   const vocalProfiles = ["auto", "vocal-dance"];
   const vocal = vocalProfiles.includes(profileSelect.value);
   const allowStems = vocal && !skipStemBox.checked;
   const allowMix = vocal && !skipMixBox.checked;
-  roomSelect.disabled = !allowStems || !allowMix;
+  const room = vocal && roomSelect.value !== "off";
+  fidelitySelect.disabled = !allowStems || !allowMix || room;
+  if (fidelitySelect.disabled && fixedFinish()) fidelitySelect.value = "auto";
+  const fixed = fixedFinish();
+  const locked = room || fixed;
+  roomSelect.disabled = !allowStems || !allowMix || fixed;
   if (roomSelect.disabled) roomSelect.value = "off";
-  const room = roomSelect.value !== "off";
   const options = [individualBox, transientBox, sectionToneBox, sourceTrebleBox];
-  if (room && !manualSettings) {
-    manualSettings = {speed: varispeedInput.value, checks: options.map(box => box.checked)};
+  if (locked && !manualSettings) {
+    manualSettings = {speed: varispeedInput.value, limiter: limiterBox.checked,
+                      checks: options.map(box => box.checked)};
     varispeedInput.value = "0";
     options.forEach(box => { box.checked = true; });
-  } else if (!room && manualSettings) {
+    if (fixed) limiterBox.checked = true;
+  } else if (!locked && manualSettings) {
     varispeedInput.value = manualSettings.speed;
     options.forEach((box, i) => { box.checked = manualSettings.checks[i]; });
+    if (limiterBox.disabled) limiterBox.checked = manualSettings.limiter;
     manualSettings = null;
   }
   for (const option of profileSelect.options) {
-    option.disabled = room && !vocalProfiles.includes(option.value);
+    option.disabled = locked && !vocalProfiles.includes(option.value);
   }
-  varispeedInput.disabled = room;
-  enableCheck(skipMixBox, !room);
-  enableCheck(skipStemBox, !room);
-  enableCheck(individualBox, allowStems && !room);
-  enableCheck(transientBox, allowStems && individualBox.checked && !room);
-  enableCheck(sectionToneBox, allowMix && !room);
-  enableCheck(sourceTrebleBox, allowMix && !room);
+  varispeedInput.disabled = locked;
+  enableCheck(limiterBox, !fixed);
+  enableCheck(skipMixBox, !locked);
+  enableCheck(skipStemBox, !locked);
+  enableCheck(individualBox, allowStems && !locked);
+  enableCheck(transientBox, allowStems && individualBox.checked && !locked);
+  enableCheck(sectionToneBox, allowMix && !locked);
+  enableCheck(sourceTrebleBox, allowMix && !locked);
+  const manual = options.some(box => box.checked && !box.disabled) || limiterBox.checked
+    || Number(varispeedInput.value) !== 0 || !allowStems || !allowMix;
+  const info = document.getElementById("fidelityInfo");
+  if (fixed) {
+    const finish = fidelitySelect.value === "84" ? "84 restores drum weight." : "73 leaves out the extra drum adjustment.";
+    info.textContent = finish + " This selects Vocal Dance even with Auto. Use aligned 48 kHz stereo stems with one lead and one drum track. Both finishes use 16% room, 0% global varispeed and no final limiter.";
+  } else if (vocal && !room && !manual && fidelitySelect.value === "auto") {
+    info.textContent = "With compatible 48 kHz stereo stems and FFmpeg, Vocal Dance defaults to 84. It uses 16% room, 0% global varispeed and no final limiter. Choose 73 to skip the extra drum correction. Manual processing options switch to Classic.";
+  } else {
+    info.textContent = vocal && !room ? "Classic uses the individual controls below." : "";
+  }
   document.getElementById("roomInfo").textContent = room
     ? roomDescriptions[roomSelect.value] + " Uses 16% RMS ambience, 0% varispeed and all four Vocal Dance options. Load aligned WAV stems. Auto must detect Vocal Dance."
-    : "Room presets require aligned WAV stems, Vocal Dance (explicit or auto-detected) and both cleanup stages.";
+    : "";
 }
-[profileSelect, roomSelect, skipMixBox, skipStemBox, individualBox].forEach(control =>
+[profileSelect, fidelitySelect, roomSelect, skipMixBox, skipStemBox, individualBox,
+ transientBox, sectionToneBox, sourceTrebleBox, limiterBox, varispeedInput].forEach(control =>
   control.addEventListener("change", syncVocalDanceControls));
 syncVocalDanceControls();
 
@@ -281,6 +317,7 @@ stemInput.addEventListener("change", async () => {
   const files = Array.from(stemInput.files);
   if (!files.length) return;
   stemsReady = false;
+  btnAudition.disabled = true; btnFull.disabled = true;
   document.getElementById("stemInfo").textContent = "Uploading " + files.length + " stem(s)...";
   try {
     for (let i = 0; i < files.length; i++) {
@@ -288,6 +325,7 @@ stemInput.addEventListener("change", async () => {
       await uploadFile(files[i], "stem");
     }
     stemsReady = true;
+    btnAudition.disabled = false; btnFull.disabled = false;
     document.getElementById("stemInfo").textContent = files.length + " stem(s) loaded";
   } catch (e) {
     setStatus(e.message, "err");
@@ -299,7 +337,7 @@ async function runMode(mode) {
   btnAudition.disabled = true; btnFull.disabled = true;
   setStatus("Running " + mode + " pass locally. Processing individual stems can take several minutes.");
   try {
-    const enabled = box => box.checked && (!box.disabled || roomSelect.value !== "off");
+    const enabled = box => box.checked && (!box.disabled || roomSelect.value !== "off" || fixedFinish());
     if (enabled(individualBox) && !stemsReady) {
       throw new Error("Load all aligned WAV stems before processing individual stems or using a room preset.");
     }
@@ -311,6 +349,7 @@ async function runMode(mode) {
       varispeed_pct: varispeedInput.value !== "" ? parseFloat(varispeedInput.value) : null,
       bpm: document.getElementById("bpm").value ? parseFloat(document.getElementById("bpm").value) : null,
       audition_ranges: document.getElementById("ranges").value.trim() || "auto",
+      fidelity: fidelitySelect.value,
       room_preset: roomSelect.value,
       individual_stems: enabled(individualBox),
       transient_protection: enabled(transientBox),
@@ -331,6 +370,7 @@ async function runMode(mode) {
     if (!r.ok || d.error) throw new Error(d.error || "Processing failed");
     renderResult(d);
     const activeOpts = [];
+    if (d.result.fidelity) activeOpts.push("finish=" + d.result.fidelity);
     if (d.result.room_preset && d.result.room_preset !== "off") activeOpts.push("room-" + d.result.room_preset);
     if (d.result.individual_stems) activeOpts.push("individual-stems");
     if (d.result.transient_protection) activeOpts.push("transient-protection");
@@ -364,6 +404,14 @@ function renderResult(data) {
   a.href = audioUrl + "&download=1";
   a.textContent = "Download " + data.output_name;
   dl.appendChild(a);
+
+  if (data.report_name) {
+    const report = document.createElement("a");
+    report.className = "dl";
+    report.href = "/api/file?job=" + encodeURIComponent(jobId) + "&name=" + encodeURIComponent(data.report_name) + "&download=1";
+    report.textContent = "Download measurement report";
+    dl.appendChild(report);
+  }
 
   if (data.float32_name) {
     const a2 = document.createElement("a");
@@ -417,6 +465,9 @@ function renderResult(data) {
     const q = res.qa;
     const bands = Object.entries(q.band_deltas_db).map(([k, v]) => k + ": " + (v >= 0 ? "+" : "") + v + " dB").join(" | ");
     qa.innerHTML = "<table>"
+      + (res.metrics ? "<tr><th>Vocal Dance " + res.fidelity + "</th><td>" + res.metrics.active_hits_25ms
+        + " drum attacks · 25 ms level error (P90) "
+        + (res.metrics.rms25_p90 == null ? "unavailable" : res.metrics.rms25_p90.toFixed(3) + " dB") + "</td></tr>" : "")
       + "<tr><th>Loudness</th><td>" + res.orig_lufs + " -> " + res.proc_lufs + " LUFS (LRA " + res.orig_lra + " -> " + res.proc_lra + " LU, TP " + res.proc_tp_dbtp + " dBTP)</td></tr>"
       + "<tr><th>Comb Ripple / HF Cliff</th><td>Ripple " + q.orig_ripple_std_db + " -> " + q.proc_ripple_std_db + " dB | Cliff " + q.orig_cliff_drop_db + " -> " + q.proc_cliff_drop_db + " dB</td></tr>"
       + "<tr><th>Transients & Stereo</th><td>HF Crest " + q.orig_hf_crest_db + " -> " + q.proc_hf_crest_db + " dB | L/R " + q.orig_lr_corr + " -> " + q.proc_lr_corr + " | Mono " + q.orig_mono_db + " -> " + q.proc_mono_db + " dB</td></tr>"
@@ -480,7 +531,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "File not found"}, 404)
                 return
             size = os.path.getsize(path)
-            ctype = "audio/mpeg" if name.lower().endswith(".mp3") else "audio/wav"
+            ctype = {".mp3": "audio/mpeg", ".json": "application/json"}.get(
+                os.path.splitext(name)[1].lower(), "audio/wav")
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(size))
@@ -561,6 +613,7 @@ class Handler(BaseHTTPRequestHandler):
                         mode=body.get("mode", "audition"),
                         skip_stem_reamp=bool(body.get("skip_stem_reamp", False)),
                         skip_mix_cleanup=bool(body.get("skip_mix_cleanup", False)),
+                        fidelity=body.get("fidelity", "auto"),
                         room_preset=body.get("room_preset", "off"),
                         individual_stems=bool(body.get("individual_stems", False)),
                         transient_protection=bool(body.get("transient_protection", False)),
@@ -573,6 +626,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({
                     "result": res,
                     "output_name": os.path.basename(res["output_wav"]),
+                    "report_name": os.path.basename(res["report_path"]) if res.get("report_path") else None,
                     "float32_name": os.path.basename(res["float32_wav"]) if res.get("float32_wav") else None,
                     "mp3_name": os.path.basename(res["mp3_path"]) if res.get("mp3_path") else None,
                     "log": buf.getvalue(),
@@ -588,6 +642,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ap = argparse.ArgumentParser(description="De-AI Audio Master local web UI (100% offline)")
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     ap.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     ap.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
     ap.add_argument("--open", action="store_true", help="Open browser automatically")

@@ -1,4 +1,5 @@
 """Shared Vocal Dance comparison renderer for the package and bundled scripts."""
+from collections.abc import Mapping
 from contextlib import ExitStack
 from functools import cached_property
 import hashlib
@@ -10,13 +11,19 @@ import numpy as np
 import soundfile as sf
 
 from . import dsp
-from . import clarity, contour, groove, harmonics, metrics, studio
+from . import clarity, contour, fidelity, groove, harmonics, metrics, studio
 from .common import SR, meter, positions, printed
 
-VERSIONS = (7, *range(11, 41))
+DEFAULT_VERSION = 84
+MAX_LOUDNESS_ERROR = .05
+VERSIONS = (7, *range(11, 41), 42, 44, 49, 57, 58, 59, 69, 70, 73, 74, 75, 84)
 
 
-class Stems:
+class UnsupportedLayout(ValueError):
+    """The classic engine can still handle some mono or partial stem sets."""
+
+
+class Stems(Mapping):
     """Load one stem at a time for the room bus and role-specific adjustments."""
 
     def __init__(self, directory, frames, source=None):
@@ -25,11 +32,14 @@ class Stems:
         self.files = sorted(p for p in self.directory.iterdir()
                             if not p.name.startswith(".") and p.suffix.lower() == ".wav"
                             and p.is_file())
+        self._by_name = {p.name: p for p in self.files}
         self.roles = {}
         for file in self.files:
             if source is not None and file.samefile(source):
                 raise ValueError("Keep the source mix separate from the stems")
             info = sf.info(file)
+            if info.channels == 1 and (info.samplerate, info.frames) == (SR, frames):
+                raise UnsupportedLayout(f"Use a stereo stem for 84 and 73: {file.name}")
             if (info.samplerate, info.frames, info.channels) != (SR, frames, 2):
                 raise ValueError(f"Stem must match the stereo mix rate and length: {file.name}")
             self.roles.setdefault(dsp.individual_stem_role(file.name), []).append(file)
@@ -39,7 +49,7 @@ class Stems:
     def require(self, role):
         files = self.roles.get(role, [])
         if len(files) != 1:
-            raise ValueError(f"Expected one {role} stem, found {len(files)}")
+            raise UnsupportedLayout(f"Expected one {role} stem, found {len(files)}")
         return files[0]
 
     def _read(self, file):
@@ -51,9 +61,15 @@ class Stems:
     def __call__(self, role):
         return self._read(self.require(role))
 
-    def items(self):
-        for file in self.files:
-            yield file.name, self._read(file)
+    def __iter__(self):
+        return iter(self._by_name)
+
+    def __len__(self):
+        return len(self._by_name)
+
+    def __getitem__(self, name):
+        # Restrict reads to the same validated file list as the room pass.
+        return self._read(self._by_name[name])
 
 
 class Session:
@@ -67,27 +83,34 @@ class Session:
             raise ValueError("Use 48 kHz stereo, at least 2 s, with a whole number of 20 ms blocks")
         if not np.isfinite(self.x).all():
             raise ValueError("Non-finite source audio")
+        self.stem = Stems(stems_dir, n, self.source)
+        if bpm is None:
+            bpm = dsp.estimate_bpm(self.x, SR, self.stem("drums"))
         if not 30 <= bpm <= 240 or not np.isfinite(backbeat_start) or backbeat_start < 0:
             raise ValueError("Use a tempo of 30–240 BPM and a nonnegative backbeat start")
-        self.stem = Stems(stems_dir, n, self.source)
-        self.bpm = bpm
+        self.bpm = float(bpm)  # Keep JSON identical for 128 from the UI and 128.0 from argparse.
         self.backbeat_start = backbeat_start
         self.pos = positions(n)
-        self.target = meter(self.x)["lufs"]
+        self.original = meter(self.x)
+        self.target = self.original["lufs"]
+        self.stem_details = []
+        self._edge_ms = {}
 
     @cached_property
     def dry(self):
-        return studio.dry_mix(self.x, self.stem, self.bpm, self.target)
+        return studio.dry_mix(self.x, self.stem, self.bpm, self.target, details=self.stem_details)
 
     @cached_property
     def room(self):
         return dsp._room_return(self.stem, self.pos, SR, False, self.stem("drums"))
 
-    def _studio(self, k):
+    def _studio(self, k, *, dry=None):
         wet = self.room.copy()
         if k in range(35, 39):
             clarity.shape_room(k, wet, self.stem("lead"), self.pos)
-        return studio.studio(self.dry, wet, self.x, self.stem("drums"), self.pos, self.target)
+        if dry is None:
+            dry = self.dry
+        return studio.studio(dry, wet, self.x, self.stem("drums"), self.pos, self.target)
 
     @cached_property
     def control(self):
@@ -109,7 +132,24 @@ class Session:
     def balanced(self):
         return self._print(34)[0]
 
-    def _print(self, k):
+    @cached_property
+    def matched(self):
+        base, pos = self.render(38)
+        return fidelity.matched(self.x, base, self.stem, pos, self.target)
+
+    @cached_property
+    def direct(self):
+        return self._direct("standard")
+
+    def _direct(self, blend):
+        dry = fidelity.direct(self.x, self.dry, self.pos, self.target, blend=blend)
+        base, pos = self._print(38, dry=dry)
+        del dry
+        matched = fidelity.matched(self.x, base, self.stem, pos, self.target)
+        del base
+        return fidelity.anchored(self.x, matched, self.stem, pos, self.target)
+
+    def _print(self, k, *, dry=None):
         if k == 7:
             return self.control, self.pos
         if k == 19:
@@ -121,7 +161,7 @@ class Session:
                                              self.pos, self.target, self.bpm, self.backbeat_start)
         elif k in range(20, 39):
             if 35 <= k <= 38:
-                base = self._optimize(19, self._studio(k))
+                base = self._optimize(19, self._studio(k, dry=dry))
             elif k == 34:
                 base = self.clear
             else:
@@ -132,24 +172,78 @@ class Session:
             raise ValueError(f"Unknown comparison number: {k}")
         return printed(y, seed), mapped
 
+    def _fade(self, k, base):
+        """Keep the longest fade pair that leaves the rest of the print on target."""
+        for pair in ((12, 24), (6, 12), (3, 6), (1, 2)):
+            y = fidelity.fade_edges(base, fade_ms=pair)
+            if abs(meter(y)["lufs"] - self.target) <= MAX_LOUDNESS_ERROR:
+                self._edge_ms[k] = pair
+                return y
+            del y
+        raise ValueError(f"Comparison {k:02d} failed its loudness check at every fade length")
+
+    @cached_property
+    def three_band(self):
+        direct = self._direct("three-band")
+        base = fidelity.presence(57, self.x, direct, self.stem, self.pos, self.target)
+        return self._fade(73, base)
+
     def render(self, k):
+        if k == 84:
+            y = fidelity.drum_body(self.x, self.three_band, self.stem, self.pos, self.target)
+            return y, self.pos
+        if k == 73:
+            return self.three_band, self.pos
+        if k in (74, 75):
+            direct = self._direct("light") if k == 74 else self.direct
+            base = fidelity.presence(57, self.x, direct, self.stem, self.pos, self.target)
+            del direct
+            y = fidelity.adaptive_warmth(self.x, base, self.stem, self.pos, self.target)
+            del base
+            return self._fade(k, y), self.pos
+        if k in (69, 70):
+            base, pos = self.render(59 if k == 69 else 57)
+            return self._fade(k, base), pos
+        if k == 59:
+            base, pos = self.render(57)
+            return fidelity.warm(self.x, base, self.stem, pos, self.target), pos
+        if k == 49:
+            return self.direct, self.pos
+        if k in (57, 58):
+            y = fidelity.presence(k, self.x, self.direct, self.stem, self.pos, self.target)
+            return y, self.pos
+        if k == 42:
+            return self.matched, self.pos
+        if k == 44:
+            y = fidelity.anchored(self.x, self.matched, self.stem, self.pos, self.target)
+            return y, self.pos
         if k == 33:
             return self.clear, self.pos
         if k == 34:
             return self.balanced, self.pos
         return self._print(k)
 
-    def export(self, k, directory):
-        wav, report = output_paths(directory, k)
-        if any(p.exists() or p.is_symlink() for p in (wav, report)):
-            raise FileExistsError(f"An output for {k:02d} already exists")
+    def checked_render(self, k):
+        """Apply the same full-track safety checks before an audition or export."""
         y, pos = self.render(k)
+        if y.shape != self.x.shape or not np.isfinite(y).all():
+            raise ValueError(f"Comparison {k:02d} returned invalid audio or length")
         stats = meter(y)
         stats["peak8"] = dsp._true_peak_db(y, 8)
         stats["clips"] = int(np.count_nonzero((y <= -1.) | (y >= 1. - 2**-23)))
         if (stats["clips"] or max(stats["dbtp"], stats["peak8"]) > -1.
-                or abs(stats["lufs"] - self.target) > .05):
+                or abs(stats["lufs"] - self.target) > MAX_LOUDNESS_ERROR):
             raise ValueError(f"Comparison {k:02d} failed its peak or loudness check: {stats}")
+        return y, pos, stats
+
+    def export(self, k, directory):
+        return self.export_to(k, *output_paths(directory, k))
+
+    def export_to(self, k, wav, report):
+        """Write one checked print and its measurements to two new paths."""
+        if any(p.exists() or p.is_symlink() for p in (wav, report)):
+            raise FileExistsError(f"An output for {k:02d} already exists")
+        y, pos, stats = self.checked_render(k)
         stats.update(metrics.measure(self.x, y, self.stem("drums"), self.stem("lead"), pos))
         # The decoded array already has 24-bit dither. Do not add it a second time.
         data = io.BytesIO()
@@ -162,6 +256,16 @@ class Session:
                         max_offset_ms=float(np.max(abs(pos - np.arange(len(y)))) * 1000 / SR),
                         peak_cents=float(np.max(abs(1200 * np.log2(np.diff(pos))))),
                         sha256=hashlib.sha256(raw).hexdigest(), metrics=stats)
+        if k in (49, 57, 58, 59, 69, 70, 74, 75):
+            metadata["direct_processed_share"] = .065 if k == 74 else .12
+        if k == 84:
+            metadata["drum_band_hz"] = fidelity.DRUM_BAND_HZ
+            metadata["drum_gain_limit_db"] = fidelity.DRUM_GAIN_LIMIT_DB
+        if k in (73, 84):
+            metadata["direct_crossovers_hz"] = fidelity.CROSSOVERS_HZ
+            metadata["direct_processed_shares"] = fidelity.PROCESSED_SHARES
+        if k in (69, 70, 73, 74, 75, 84):
+            metadata["edge_fade_ms"] = self._edge_ms[73 if k == 84 else k]
         if k == 40:
             metadata["backbeat_start"] = self.backbeat_start
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"

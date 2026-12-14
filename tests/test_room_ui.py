@@ -61,6 +61,16 @@ class RoomUiTests(unittest.TestCase):
                     self.assertEqual(result["result"]["room_preset"], name)
                     self.assertEqual(result["output_name"], "test.wav")
 
+    def test_fidelity_defaults_and_report_download(self):
+        for choice in (None, "classic", "73", "84"):
+            with self.subTest(choice=choice):
+                payload = {} if choice is None else {"fidelity": choice}
+                render = Mock(return_value={"output_wav": "out/song.wav",
+                                            "report_path": "out/song.json"})
+                data, = self.submit(render, mode="full", **payload)
+                self.assertEqual(render.call_args.kwargs["fidelity"], choice or "auto")
+                self.assertEqual(data["report_name"], "song.json")
+
     def test_invalid_settings_return_engine_message_as_bad_request(self):
         message = "Room presets require 0% varispeed"
         render = Mock(side_effect=ValueError(message))

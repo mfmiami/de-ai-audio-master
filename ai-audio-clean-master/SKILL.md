@@ -3,10 +3,10 @@ name: ai-audio-clean-master
 description: >-
   Clean and master local WAV mixes and aligned stems. Use for audio cleanup,
   loudness-matched auditions, tonal matching, transient protection, optional
-  Vocal Dance room ambience, numbered Vocal Dance comparisons and verified
+  Vocal Dance mastering with aligned stems, numbered comparisons and verified
   24-bit WAV exports.
 metadata:
-  version: "2.9.0"
+  version: "2.10.0"
   short-description: Local stem processing, stereo cleanup and 24-bit mastering
 ---
 
@@ -22,6 +22,15 @@ with the original at matched loudness and report audible limitations.
 3. **Preserve stereo coherence and dynamics.** Never apply independent-channel time-warping (causes L/R phase drift/flanging), raw early-reflection room slap, chunked crossfade seams, or brickwall loudness slamming.
 4. **Stay honest about third-party detectors.** Never claim a SubmitHub or other external AI-detector score unless the user actually tests the exported file and reports the result. Report any local metrics separately.
 
+## Choose the Vocal Dance finish
+
+Use **84 by default** for Vocal Dance with compatible stems. Use **73** when requested or when the extra drum correction makes the kick less distinct. Both preserve the original frame count with 0% global varispeed and a 16% room return. They include individual stem treatment, transient protection, section tonal matching and source-aware treble. They use the same three-band blend and no final limiter. Only 84 makes the additional low-frequency adjustment during the first 25 ms of drum attacks.
+
+- For a known Vocal Dance song, pass `--profile vocal-dance`. When the user asks for 84, 73 or the new Vocal Dance default, use `--fidelity 84` or `--fidelity 73` explicitly so genre detection cannot change the requested finish. Keep these settings identical in the audition and master. Use the full installed folder with its companion modules.
+- Verify FFmpeg, one lead vocal and one drum stem, and aligned 48 kHz stereo WAVs at least two seconds long with the same frame count divisible by 960. Check the actual BPM. Use `--bpm` when known. The main script can estimate it. Check both the start and end for drift. Do not trim or resample the source to force eligibility.
+- In automatic mode other profiles keep their usual processing. Unsupported material or manual processing options can select the classic path. Confirm `fidelity`, `profile` and `varispeed_pct` in the result. If a requested numbered treatment cannot run, explain the specific incompatibility. A failed quality check stops that export.
+- For the previous workflow, existing room presets, a custom combination of stages or ablation, use `--fidelity classic`. An explicit room preset is a separate choice from 84 and 73. Classic Vocal Dance uses +1.25% global varispeed unless overridden, so specify `--varispeed-pct 0` for original duration. Stereo-linked microtiming can remain at 0% global varispeed.
+
 ## Workflow
 
 ### Step 1: Gather Inputs & Verify Environment
@@ -29,52 +38,52 @@ Collect from the user (or infer from the workspace):
 - Original stereo mix WAV (`--input`, or a folder of WAVs for batch mode)
 - Optional stems directory (`--stems-dir`)
 - Genre profile (`--profile auto` by default, which inspects fullband and `2-16 kHz` stem energy, or falls back to a stereo-only spectral/transient classifier when no stems are present, to pick `electronic`, `vocal-dance`, `rock`, `hiphop`, or `acoustic`; or pass any profile explicitly)
-- Optional `--varispeed-pct` (defaults to `0.0` for `electronic` and `acoustic`, `+1.25` for `vocal-dance`, `+1.15` for `rock`, and `+1.10` for `hiphop`; pass `--varispeed-pct 0` if exact original pitch/duration is needed for video sync or DAW stem alignment)
-- For the Vocal Dance profile, `--section-tonal-matching` enables power-normalized local stereo-linked tonal matching on a 6-second grid. The independent experimental `--source-aware-treble` option weights spectral flatness by each channel's energy in the 5.5–10 kHz band so silent channels do not suppress restoration. It uses activity gating and an equal-power blend above 11.2 kHz. Both options default to off and can be combined in audition or full mode.
-- With aligned Vocal Dance WAV stems, use `--individual-stems` for role-specific processing and add `--transient-protection` to protect attacks. Both default to off. Verify matching sample rates, frame counts and musical alignment.
-- For the optional 16% room sound, select `--room-preset reference` (53), `--room-preset balanced` (56) or `--room-preset refined` (58). Reference separates the vocal and instrument rooms. Balanced also trims excess 4–10 kHz side energy in the room return. Refined adds softer early instrumental reflections and 44 ms of vocal pre-delay. The default is `off`.
+- Classic `--varispeed-pct` (defaults to `0.0` for `electronic` and `acoustic`, `+1.25` for `vocal-dance`, `+1.15` for `rock`, and `+1.10` for `hiphop`; pass `--varispeed-pct 0` to keep the original global speed and duration)
+- For Classic Vocal Dance, `--section-tonal-matching` enables power-normalized local stereo-linked tonal matching on a 6-second grid. The independent experimental `--source-aware-treble` option weights spectral flatness by each channel's energy in the 5.5–10 kHz band so silent channels do not suppress restoration. It uses activity gating and an equal-power blend above 11.2 kHz. Both options default to off and can be combined in audition or full mode.
+- With aligned Classic Vocal Dance WAV stems, use `--individual-stems` for role-specific processing and add `--transient-protection` to protect attacks. Both default to off. Verify matching sample rates, frame counts and musical alignment.
+- For a classic room preset, select `--room-preset reference` (53), `--room-preset balanced` (56) or `--room-preset refined` (58). Reference separates the vocal and instrument rooms. Balanced also trims excess 4–10 kHz side energy in the room return. Refined adds softer early instrumental reflections and 44 ms of vocal pre-delay. The default is `off`.
 - Room presets need a Vocal Dance mix, active non-bass stems and a sample rate of at least 32 kHz. They set 0% varispeed and enable both matching options, individual stem processing and transient protection. Leave the stem and mix passes enabled. The 16% refers to the wet-to-dry RMS ratio before summing. Use the same preset for audition and export. Check the vocal consonants, drums, room decay and mono image on the final render. Report the preset and measured results for that file only.
 - Optional `--no-limiter` flag to bypass mix-bus compression and the final 8x peak-safety ceiling (ideal when you want untouched peak dynamics or plan to apply your own mastering limiter in a DAW)
 - Optional `--mp3` flag in `full` mode to also encode a metadata-free 320 kbps MP3 alongside the 24-bit WAV (requires `ffmpeg`)
 - Optional audition ranges (`--audition-ranges auto` by default, which picks an exposed opening, strongest hook, and densest chorus; or pass explicit ranges like `32-46,110-122`)
 - Whether to pause for A/B audition approval first (`--mode audition`, default) or render the full master directly (`--mode full`)
 
-Verify Python with NumPy, SciPy and SoundFile is available. Standard WAV mastering can use its built-in meter when FFmpeg is unavailable. MP3 export and numbered comparisons require FFmpeg.
+Verify Python with NumPy, SciPy and SoundFile is available. Standard WAV mastering can use its built-in meter when FFmpeg is unavailable. MP3 export, finishes 84 and 73, and all numbered comparisons require FFmpeg.
 
 ### Optional full-length Vocal Dance comparisons
 
-For requested v2.9.0 comparisons (07 and 11–40), use [the comparison guide](./COMPARISONS.md) and [the companion script](./scripts/compare_vocal_dance.py). Keep standard auditions and room presets on the usual mastering script. These numbers belong to the v2.9.0 series. When the user names another series or an ambiguous number, confirm the intended treatment before rendering.
+For full-length comparisons use [the comparison guide](./COMPARISONS.md) and [the companion script](./scripts/compare_vocal_dance.py). Omitting `--versions` renders 84 alone. Use `--versions 73` for the alternative or `--versions 73 84` to compare both. Listen to the kick under the vocal and compare `drum90`, `rms25_p90` and `crest25_p90`. Lower values indicate smaller differences from the original. Other numbered treatments are listed in the guide. Distinguish these comparison IDs from the older room preset numbers.
 
 Check the mix and aligned stereo stems for 48 kHz, identical frame counts divisible by 960, at least two seconds of audio and exactly one lead vocal and one drum stem. Verify musical alignment and BPM. Use the actual tempo and requested comparison numbers in a new output directory. Each treatment fixes global varispeed at 0% and the room return at 16% of dry RMS. Versions 39 and 40 require a stable kick grid.
 
 ```bash
 python3 ./scripts/compare_vocal_dance.py --input "mix.wav" --stems-dir "mix Stems" \
-  --bpm 128 --versions 19 34 38 --out-dir "out/comparisons"
+  --bpm 128 --versions 73 84 --out-dir "out/comparisons"
 ```
 
 Each successful treatment writes a full-length 24-bit WAV and matching JSON. Check the report and listen to the export. Report the measured loudness difference, both true peaks, clipping count, timing changes and relevant vocal and drum errors. Treat missing event measurements as unavailable. If a check fails, report the reason and retain any completed versions. No external checker runs as part of this command.
 
 ### Step 2: Run the Audition Pass First (Default)
-Run the bundled self-contained DSP script [scripts/clean_analog_master.py](./scripts/clean_analog_master.py):
+Run [scripts/clean_analog_master.py](./scripts/clean_analog_master.py) with the selected settings. For 84 and 73 the script processes the whole mix in memory, takes aligned excerpts and level-matches each pair. It saves only the audition WAV. This example uses the Vocal Dance default.
 
 ```bash
 python3 ./scripts/clean_analog_master.py \
   --input "/path/to/original.wav" \
   --stems-dir "/path/to/stems" \
-  --profile auto \
+  --profile vocal-dance --fidelity 84 \
   --audition-ranges "auto" \
   --out-dir "/path/to/output" \
   --mode audition
 ```
 
-Omit `--stems-dir` if no stems exist (the script runs the contiguous full-mix chain directly; pass `--profile rock` or `--profile hiphop` explicitly for stemless non-electronic tracks).
+For a stereo mix without stems, omit `--stems-dir` and `--fidelity 84`. Select the appropriate classic profile, or use `--profile auto` to classify the mix.
 
-What the script enforces automatically:
+### Classic profiles and options
 - **Profile `electronic`** (8x / 384 kHz oversampled synth-led Hi-Fi chain):
   - 87.5%-overlap exact additive 2-way Wiener stem split (`original == backing + target_stem`, error `~1e-15`) with correlated-bleed projection (`r > 0.35`), `1.4x` vocal guard, and sub-90 Hz protected in backing.
   - Target-stem re-amp: sub-protected (`>120 Hz`) M/S 8x-oversampled Class-A saturation -> 12-tap Lanczos-6 BBD stereo chorus above `900 Hz` -> `4.2%` warm BPM delay -> exact RMS restore.
   - Zero-STFT-framing full-mix chain: 4097-tap linear-phase FIR comb flattening (`<= 2.4 dB` cuts only), 8x-oversampled envelope-gated analog air regeneration above `15.2 kHz` (keeping `4-15 kHz` open), analog allpass cascade (`>5.4 kHz`), slow tonal breath (`±0.40 dB`), stereo-linked Lanczos-8 micro-tempo breath, elliptical `<95 Hz` sub-mono tightening + M/S 3D width bloom (`+0.75 dB` Side `>350 Hz`), 8x M/S Class-A sheen, 2049-tap linear-phase mastering contour (`+0.45 dB @ 55 Hz`, `-0.55 dB @ 240 Hz`, `+0.30 dB @ 9.5 kHz`), and `1.2%` console crosstalk.
-- **Profile `vocal-dance`** (8x / 384 kHz oversampled Balanced-HiFi 4-stem Vocal EDM / Progressive House / Dance-Pop chain):
+- **Classic profile `vocal-dance`** (8x / 384 kHz oversampled Balanced-HiFi 4-stem Vocal EDM / Progressive House / Dance-Pop chain):
   - 87.5%-overlap exact additive 4-way Wiener partition (`Vocals + Drums + Bass + Synth/Melodic`, sub-85 Hz kept in Drums + Bass).
   - Per-stem chains: Vocals (peak-only de-ess `7.5-11.5 kHz`, 8x triode warmth, clean `2.2%` short studio plate), Drums (`18%` sub-105 Hz protected dry parallel 8x tape drum bus with zero room haze), Bass (sub-115 Hz protected clean 8x analog warmth), Synth/Melodic (8x Class-A warmth + `>950 Hz` Lanczos-6 BBD sheen + clean `2.8%` BPM stereo delay).
   - Full-mix Balanced-HiFi vocal-dance chain: 4097-tap comb FIR (`<= 2.8 dB`), 8x analog HF regeneration above `11.2 kHz` (`82%` replace, smooth open air to `22.6 kHz`), hybrid 5-stage allpass (stereo-linked `2.6/4.1 kHz` mid + gentle high-band L/R `5.4-14.5 kHz` preserving exact mono focus), `2.2%` tight early-reflection glue, true dual-mono 3-band bus glue (`<= 0.95 dB` GR, skipped when `--no-limiter` is passed), smooth `±0.40 dB` dual-mono analog console L/R EQ tolerances, wobble-free constant `+1.25%` tape varispeed (zero vocal pitch warble), elliptical `<90 Hz` sub-mono + subtle air width, dual-mono 8x Class-A output transformers, 2049-tap linear-phase tonal lock (`35 Hz - 16 kHz` matched to original), and `1.2%` console crosstalk.
@@ -94,24 +103,26 @@ What the script enforces automatically:
 
 ### Step 3: Mandatory Ear Check & Ablation Gate
 Directly audition the exported clips (especially any quiet/exposed intro, hook, and vocal chorus). If you hear any dullness, phase shift, or artifacts:
-1. Run an ablation (`--skip-stem-reamp` vs. `--skip-mix-cleanup`) to isolate which stage caused it.
+1. For 84, compare 73 first to isolate the drum adjustment. For classic processing, test `--skip-stem-reamp` and `--skip-mix-cleanup` separately.
 2. Adjust only the offending stage and re-audition before sharing with the user.
 
-Present the comparison WAV, exact playback order, and before/after table, then wait for user approval before running the full render.
+Present the comparison WAV, playback order and before/after table. Wait for audition approval unless the user already requested a full render.
 
 ### Step 4: Render & QA-Verify the Full-Length 24-Bit Master
-Once approved (or when full render is explicitly requested), run:
+Use the same finish, profile, tempo and stems as the approved audition. For a direct full render, apply the requested settings. This example selects 84.
 
 ```bash
 python3 ./scripts/clean_analog_master.py \
   --input "/path/to/original.wav" \
   --stems-dir "/path/to/stems" \
-  --target-stem "Synth" \
+  --profile vocal-dance --fidelity 84 \
   --out-dir "/path/to/output" \
   --mode full
 ```
 
-Before delivering the full-length master, verify and report:
+With 84 or 73, verify the JSON report beside the WAV. Confirm the requested version, file hash, frame count, zero clipping, both true peaks at or below −1 dBTP, and loudness within 0.05 LU of the mix. Report the measured timing changes and any limitations. The optional float file is a copy of the final 24-bit samples.
+
+Before delivering the full-length master, verify and report the following.
 - Format & header: original sample rate, 24-bit stereo PCM WAV (1-LSB TPDF dither), exact duration/sample count, clean 44-byte RIFF/WAVE header (zero leftover generator metadata).
 - Check integrated LUFS, LRA, true peak, HF transient crest factor (`6–16 kHz`) and absence of clipping, NaNs or infinities. Verify `<= -1.0 dBTP` with the limiter enabled. With `--no-limiter`, report the measured true peak and flag any overs for downstream mastering.
 - Stereo & tonal fidelity: L/R correlation, mono-sum level delta, band deltas (`30 Hz – 22 kHz`), stationary ripple std reduction, and HF cliff drop reduction.
