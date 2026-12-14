@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "de-ai-audio-master"
-version = "2.8.0"
+version = "2.9.0"
 description = "Standalone local DSP tool and AI agent skill for cleaning technical artifacts in AI-generated tracks"
 readme = "README.md"
 license = "MIT"
@@ -18,6 +18,10 @@ dependencies = [
 [project.scripts]
 deai-master = "deai_master.cli:main"
 deai-master-ui = "deai_master.web_ui:main"
+deai-master-compare = "deai_master.comparisons.__main__:main"
 
-[tool.setuptools.packages.find]
-include = ["deai_master*"]
+[tool.setuptools]
+packages = ["deai_master", "deai_master.comparisons"]
+
+[tool.setuptools.package-dir]
+"deai_master.comparisons" = "ai-audio-clean-master/scripts/deai_compare"

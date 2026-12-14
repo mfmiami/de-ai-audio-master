@@ -66,6 +66,16 @@ class ComparisonTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "kick anchors"):
             groove.kick_grid(np.zeros((2 * SR, 2)), 128)
 
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Needs FFmpeg for EBU R128 metering")
+    def test_true_peak_in_last_partial_block(self):
+        x = np.random.default_rng(3).normal(0, .02, (2 * SR + 960, 2))
+        x[-480] = .98
+        before, full = common.meter(x[:-960]), common.meter(x)
+        self.assertGreater(full["dbtp"], -1.)
+        self.assertLess(before["dbtp"], -10.)
+        self.assertEqual(full["lufs"], before["lufs"])
+        self.assertEqual(full["lra"], before["lra"])
+
     def test_metrics_use_null_for_absent_events(self):
         x = np.random.default_rng(13).normal(0, .03, (2 * SR, 2))
         quiet = np.zeros_like(x)

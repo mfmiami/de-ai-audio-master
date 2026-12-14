@@ -3,7 +3,7 @@ import numpy as np
 from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
-from deai_master import _engine as dsp
+from . import dsp
 from .common import SR, amp, db, match
 from . import contour, studio
 

@@ -1,4 +1,5 @@
-"""Standalone comparison runner. The installed v2.8.0 tool stays unchanged."""
+"""Shared Vocal Dance comparison renderer for the package and bundled scripts."""
+from contextlib import ExitStack
 from functools import cached_property
 import hashlib
 import io
@@ -8,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from deai_master import _engine as dsp
+from . import dsp
 from . import clarity, contour, groove, harmonics, metrics, studio
 from .common import SR, meter, positions, printed
 
@@ -18,11 +19,16 @@ VERSIONS = (7, *range(11, 41))
 class Stems:
     """Load one stem at a time for the room bus and role-specific adjustments."""
 
-    def __init__(self, directory, frames):
+    def __init__(self, directory, frames, source=None):
         self.directory = Path(directory)
-        self.files = sorted(self.directory.glob("*.wav"))
+        self.frames = frames
+        self.files = sorted(p for p in self.directory.iterdir()
+                            if not p.name.startswith(".") and p.suffix.lower() == ".wav"
+                            and p.is_file())
         self.roles = {}
         for file in self.files:
+            if source is not None and file.samefile(source):
+                raise ValueError("Keep the source mix separate from the stems")
             info = sf.info(file)
             if (info.samplerate, info.frames, info.channels) != (SR, frames, 2):
                 raise ValueError(f"Stem must match the stereo mix rate and length: {file.name}")
@@ -36,12 +42,18 @@ class Stems:
             raise ValueError(f"Expected one {role} stem, found {len(files)}")
         return files[0]
 
+    def _read(self, file):
+        audio, rate = sf.read(file)
+        if rate != SR or audio.shape != (self.frames, 2) or not np.isfinite(audio).all():
+            raise ValueError(f"Expected a finite, aligned stereo stem: {file.name}")
+        return audio
+
     def __call__(self, role):
-        return sf.read(self.require(role))[0]
+        return self._read(self.require(role))
 
     def items(self):
         for file in self.files:
-            yield file.name, sf.read(file)[0]
+            yield file.name, self._read(file)
 
 
 class Session:
@@ -57,7 +69,7 @@ class Session:
             raise ValueError("Non-finite source audio")
         if not 30 <= bpm <= 240 or not np.isfinite(backbeat_start) or backbeat_start < 0:
             raise ValueError("Use a tempo of 30–240 BPM and a nonnegative backbeat start")
-        self.stem = Stems(stems_dir, n)
+        self.stem = Stems(stems_dir, n, self.source)
         self.bpm = bpm
         self.backbeat_start = backbeat_start
         self.pos = positions(n)
@@ -65,7 +77,7 @@ class Session:
 
     @cached_property
     def dry(self):
-        return studio.dry_mix(self.source, self.stem.directory, self.bpm, self.target)
+        return studio.dry_mix(self.x, self.stem, self.bpm, self.target)
 
     @cached_property
     def room(self):
@@ -129,7 +141,7 @@ class Session:
 
     def export(self, k, directory):
         wav, report = output_paths(directory, k)
-        if wav.exists() or report.exists():
+        if any(p.exists() or p.is_symlink() for p in (wav, report)):
             raise FileExistsError(f"An output for {k:02d} already exists")
         y, pos = self.render(k)
         stats = meter(y)
@@ -153,11 +165,20 @@ class Session:
         if k == 40:
             metadata["backbeat_start"] = self.backbeat_start
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"
+        _write_pair(wav, report, raw, payload)
+        return stats
+
+
+def _write_pair(wav, report, raw, payload):
+    """Roll back only outputs created here if either write or close fails."""
+    with ExitStack() as rollback:
         with wav.open("xb") as f:
+            rollback.callback(wav.unlink, missing_ok=True)
             f.write(raw)
         with report.open("x", encoding="utf-8") as f:
+            rollback.callback(report.unlink, missing_ok=True)
             f.write(payload)
-        return stats
+        rollback.pop_all()
 
 
 def output_paths(directory, k):

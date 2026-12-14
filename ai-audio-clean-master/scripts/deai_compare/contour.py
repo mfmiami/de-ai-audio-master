@@ -5,7 +5,7 @@ from scipy import signal
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 
-from deai_master import _engine as dsp
+from . import dsp
 
 from .common import SR, active_bands, amp, db, local_error, match, powers, printed, rms
 

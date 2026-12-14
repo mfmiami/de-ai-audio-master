@@ -8,7 +8,7 @@ and side-power share differences in percentage points. Empty sets give None.
 import numpy as np
 from scipy import signal
 
-from deai_master import _engine as dsp
+from . import dsp
 from .common import SR, active_bands, local_error, powers
 
 _HOP = SR // 200  # 5 ms

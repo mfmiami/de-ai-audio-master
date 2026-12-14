@@ -8,7 +8,7 @@ import numpy as np
 import soundfile as sf
 from scipy import signal
 
-from deai_master import _engine as dsp
+from . import dsp
 
 SR = 48000
 SEED = 2026
@@ -75,20 +75,31 @@ def local_error(x, y, pos):
 
 
 def meter(audio):
-    """Read the final EBU R128 metadata block, including fractional LUFS."""
+    """Include the last partial 100 ms block in true peak only."""
+    # FFmpeg emits R128 metadata every 100 ms. Flush trailing samples with
+    # silence, but keep loudness and range from the final unpadded block.
+    pad = -len(audio) % (SR // 10)
+    flush = f"apad=pad_len={pad}," if pad else ""
     cmd = [
         "ffmpeg", "-nostdin", "-v", "error", "-f", "f32le", "-ar", str(SR),
         "-ac", "2", "-i", "pipe:0", "-af",
-        "ebur128=metadata=1:peak=true,ametadata=print:file=-", "-f", "null", "-",
+        flush + "ebur128=metadata=1:peak=true,ametadata=print:file=-", "-f", "null", "-",
     ]
     result = subprocess.run(cmd, input=audio.astype("<f4").tobytes(),
                             stdout=subprocess.PIPE, check=True)
-    fields = dict(re.findall(rb"lavfi\.r128\.(\w+)=([-\d.]+)", result.stdout))
-    peak = float(fields[b"true_peak"])
-    loudness = float(fields[b"I"])
-    if peak <= 0 or loudness <= -70 or not math.isfinite(loudness):
+    def reading(name, index):
+        values = re.findall(rb"lavfi\.r128\." + name + rb"=([^\s]+)", result.stdout)
+        if len(values) < abs(index):
+            raise ValueError("FFmpeg did not return complete EBU R128 measurements")
+        return float(values[index])
+
+    last_full = -2 if pad else -1
+    peak = reading(b"true_peak", -1)
+    loudness = reading(b"I", last_full)
+    lra = reading(b"LRA", last_full)
+    if peak <= 0 or loudness <= -70 or not all(map(math.isfinite, (peak, loudness, lra))):
         raise ValueError("No measurable program loudness")
-    return dict(lufs=loudness, lra=float(fields[b"LRA"]), dbtp=20 * math.log10(peak))
+    return dict(lufs=loudness, lra=lra, dbtp=20 * math.log10(peak))
 
 
 def match(y, target_lufs):

@@ -3,9 +3,10 @@ name: ai-audio-clean-master
 description: >-
   Clean and master local WAV mixes and aligned stems. Use for audio cleanup,
   loudness-matched auditions, tonal matching, transient protection, optional
-  Vocal Dance room ambience and verified 24-bit WAV exports.
+  Vocal Dance room ambience, numbered Vocal Dance comparisons and verified
+  24-bit WAV exports.
 metadata:
-  version: "2.8.0"
+  version: "2.9.0"
   short-description: Local stem processing, stereo cleanup and 24-bit mastering
 ---
 
@@ -38,7 +39,20 @@ Collect from the user (or infer from the workspace):
 - Optional audition ranges (`--audition-ranges auto` by default, which picks an exposed opening, strongest hook, and densest chorus; or pass explicit ranges like `32-46,110-122`)
 - Whether to pause for A/B audition approval first (`--mode audition`, default) or render the full master directly (`--mode full`)
 
-Verify Python (`numpy`, `scipy`, `soundfile`) is available (or use `uv run`). `ffmpeg` is optional: when installed, the script uses `ffmpeg ebur128` for ITU-R BS.1770-4 loudness/true-peak checks; otherwise it falls back automatically to its built-in pure-Python K-weighted BS.1770-4 engine.
+Verify Python with NumPy, SciPy and SoundFile is available. Standard WAV mastering can use its built-in meter when FFmpeg is unavailable. MP3 export and numbered comparisons require FFmpeg.
+
+### Optional full-length Vocal Dance comparisons
+
+For requested v2.9.0 comparisons (07 and 11–40), use [the comparison guide](./COMPARISONS.md) and [the companion script](./scripts/compare_vocal_dance.py). Keep standard auditions and room presets on the usual mastering script. These numbers belong to the v2.9.0 series. When the user names another series or an ambiguous number, confirm the intended treatment before rendering.
+
+Check the mix and aligned stereo stems for 48 kHz, identical frame counts divisible by 960, at least two seconds of audio and exactly one lead vocal and one drum stem. Verify musical alignment and BPM. Use the actual tempo and requested comparison numbers in a new output directory. Each treatment fixes global varispeed at 0% and the room return at 16% of dry RMS. Versions 39 and 40 require a stable kick grid.
+
+```bash
+python3 ./scripts/compare_vocal_dance.py --input "mix.wav" --stems-dir "mix Stems" \
+  --bpm 128 --versions 19 34 38 --out-dir "out/comparisons"
+```
+
+Each successful treatment writes a full-length 24-bit WAV and matching JSON. Check the report and listen to the export. Report the measured loudness difference, both true peaks, clipping count, timing changes and relevant vocal and drum errors. Treat missing event measurements as unavailable. If a check fails, report the reason and retain any completed versions. No external checker runs as part of this command.
 
 ### Step 2: Run the Audition Pass First (Default)
 Run the bundled self-contained DSP script [scripts/clean_analog_master.py](./scripts/clean_analog_master.py):

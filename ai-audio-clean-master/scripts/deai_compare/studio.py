@@ -4,27 +4,20 @@ The dry mix and the room return stay in floating point until the first print.
 Each refinement starts from the decoded 07 print, including its dither.
 """
 
-from pathlib import Path
-
 import numpy as np
-import soundfile as sf
 from scipy import signal
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter1d
 
-from deai_master import _engine as dsp
+from . import dsp
 
 from .common import SR, amp, db, rms, match, local_error, active_bands, powers, printed
 
 
-def dry_mix(source: Path, stems_dir: Path, bpm: float, target: float) -> np.ndarray:
+def dry_mix(x: np.ndarray, stem, bpm: float, target: float) -> np.ndarray:
     """Run the Vocal Dance chain up to the pre-room level match, without printing."""
-    x, rate = sf.read(source, dtype="float64", always_2d=True)
-    if rate != SR or x.shape[1] != 2:
-        raise ValueError("The studio experiment requires a 48 kHz stereo source")
-    stems, _, drums = dsp.read_stems_folder(x, SR, stems_dir)
-    if any(z.shape != x.shape or not np.isfinite(z).all() for z in (x, *stems.values())):
-        raise ValueError("Expected finite, aligned stereo audio")
+    stems = dict(stem.items())
+    drums = stems[stem.require("drums").name]
 
     kernels = dsp.build_linear_phase_comb_fir(x, SR, max_cut_db=2.8)
     working, _ = dsp.reamp_individual_stems(x, SR, stems, bpm, os_factor=8, protect=True)
@@ -32,7 +25,7 @@ def dry_mix(source: Path, stems_dir: Path, bpm: float, target: float) -> np.ndar
     dry = dsp.apply_full_mix_cleanup_vocal_dance(
         working, x, SR, kernels, varispeed_pct=0.0, os_factor=8,
         no_limiter=True, seed=2026, section_tonal_matching=True,
-        source_aware_treble=True, attack_source=x if drums is None else drums,
+        source_aware_treble=True, attack_source=drums,
         room_preset="off",
     )
     dsp._room_match(dry, SR, target)
