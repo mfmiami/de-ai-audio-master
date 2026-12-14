@@ -1,4 +1,4 @@
-"""Render v2.9.0 Vocal Dance comparisons as full-length 24-bit WAVs and JSON reports."""
+"""Render v2.10.0 Vocal Dance comparisons as full-length 24-bit WAVs and JSON reports."""
 import argparse
 from pathlib import Path
 import shutil
@@ -6,7 +6,7 @@ import subprocess
 
 import soundfile as sf
 
-from .render import Session, VERSIONS, output_paths
+from .render import DEFAULT_VERSION, Session, VERSIONS, output_paths
 
 
 def _print_comparison(results):
@@ -28,13 +28,15 @@ def _print_comparison(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="%(prog)s 2.9.0")
+    parser.add_argument("--version", action="version", version="%(prog)s 2.10.0")
     parser.add_argument("--input", type=Path, required=True, help="48 kHz stereo source WAV")
     parser.add_argument("--stems-dir", type=Path, required=True, help="Aligned stereo WAV stems")
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--bpm", type=float, required=True, help="Track tempo (30–240 BPM)")
-    parser.add_argument("--versions", type=int, nargs="+", choices=VERSIONS, required=True,
-                        metavar="ID", help="One or more comparisons, 07, 11–40, 42, 44, 49, 57–59, 69, 70, 73–75 or 84")
+    parser.add_argument("--versions", type=int, nargs="+", choices=VERSIONS, default=[DEFAULT_VERSION],
+                        metavar="ID", help="Default 84 (three-band blend with drum correction). "
+                        "Choose 73 for the blend alone. Also accepts 07, 11–40, 42, 44, 49, "
+                        "57–59, 69, 70, 74 and 75.")
     parser.add_argument("--backbeat-start", type=float, default=0.,
                         help="Earliest time in seconds for version 40's alternating beats")
     args = parser.parse_args()

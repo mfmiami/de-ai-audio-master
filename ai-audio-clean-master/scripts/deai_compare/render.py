@@ -14,8 +14,13 @@ from . import dsp
 from . import clarity, contour, fidelity, groove, harmonics, metrics, studio
 from .common import SR, meter, positions, printed
 
+DEFAULT_VERSION = 84
 MAX_LOUDNESS_ERROR = .05
 VERSIONS = (7, *range(11, 41), 42, 44, 49, 57, 58, 59, 69, 70, 73, 74, 75, 84)
+
+
+class UnsupportedLayout(ValueError):
+    """The classic engine can still handle some mono or partial stem sets."""
 
 
 class Stems(Mapping):
@@ -33,6 +38,8 @@ class Stems(Mapping):
             if source is not None and file.samefile(source):
                 raise ValueError("Keep the source mix separate from the stems")
             info = sf.info(file)
+            if info.channels == 1 and (info.samplerate, info.frames) == (SR, frames):
+                raise UnsupportedLayout(f"Use a stereo stem for 84 and 73: {file.name}")
             if (info.samplerate, info.frames, info.channels) != (SR, frames, 2):
                 raise ValueError(f"Stem must match the stereo mix rate and length: {file.name}")
             self.roles.setdefault(dsp.individual_stem_role(file.name), []).append(file)
@@ -42,7 +49,7 @@ class Stems(Mapping):
     def require(self, role):
         files = self.roles.get(role, [])
         if len(files) != 1:
-            raise ValueError(f"Expected one {role} stem, found {len(files)}")
+            raise UnsupportedLayout(f"Expected one {role} stem, found {len(files)}")
         return files[0]
 
     def _read(self, file):
@@ -76,18 +83,22 @@ class Session:
             raise ValueError("Use 48 kHz stereo, at least 2 s, with a whole number of 20 ms blocks")
         if not np.isfinite(self.x).all():
             raise ValueError("Non-finite source audio")
+        self.stem = Stems(stems_dir, n, self.source)
+        if bpm is None:
+            bpm = dsp.estimate_bpm(self.x, SR, self.stem("drums"))
         if not 30 <= bpm <= 240 or not np.isfinite(backbeat_start) or backbeat_start < 0:
             raise ValueError("Use a tempo of 30–240 BPM and a nonnegative backbeat start")
-        self.stem = Stems(stems_dir, n, self.source)
-        self.bpm = bpm
+        self.bpm = float(bpm)  # Keep JSON identical for 128 from the UI and 128.0 from argparse.
         self.backbeat_start = backbeat_start
         self.pos = positions(n)
-        self.target = meter(self.x)["lufs"]
+        self.original = meter(self.x)
+        self.target = self.original["lufs"]
+        self.stem_details = []
         self._edge_ms = {}
 
     @cached_property
     def dry(self):
-        return studio.dry_mix(self.x, self.stem, self.bpm, self.target)
+        return studio.dry_mix(self.x, self.stem, self.bpm, self.target, details=self.stem_details)
 
     @cached_property
     def room(self):
@@ -212,17 +223,27 @@ class Session:
             return self.balanced, self.pos
         return self._print(k)
 
-    def export(self, k, directory):
-        wav, report = output_paths(directory, k)
-        if any(p.exists() or p.is_symlink() for p in (wav, report)):
-            raise FileExistsError(f"An output for {k:02d} already exists")
+    def checked_render(self, k):
+        """Apply the same full-track safety checks before an audition or export."""
         y, pos = self.render(k)
+        if y.shape != self.x.shape or not np.isfinite(y).all():
+            raise ValueError(f"Comparison {k:02d} returned invalid audio or length")
         stats = meter(y)
         stats["peak8"] = dsp._true_peak_db(y, 8)
         stats["clips"] = int(np.count_nonzero((y <= -1.) | (y >= 1. - 2**-23)))
         if (stats["clips"] or max(stats["dbtp"], stats["peak8"]) > -1.
                 or abs(stats["lufs"] - self.target) > MAX_LOUDNESS_ERROR):
             raise ValueError(f"Comparison {k:02d} failed its peak or loudness check: {stats}")
+        return y, pos, stats
+
+    def export(self, k, directory):
+        return self.export_to(k, *output_paths(directory, k))
+
+    def export_to(self, k, wav, report):
+        """Write one checked print and its measurements to two new paths."""
+        if any(p.exists() or p.is_symlink() for p in (wav, report)):
+            raise FileExistsError(f"An output for {k:02d} already exists")
+        y, pos, stats = self.checked_render(k)
         stats.update(metrics.measure(self.x, y, self.stem("drums"), self.stem("lead"), pos))
         # The decoded array already has 24-bit dither. Do not add it a second time.
         data = io.BytesIO()

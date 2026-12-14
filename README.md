@@ -1,20 +1,20 @@
 # De-AI Audio Master
 
-**New in v2.9.0** — [Vocal Dance comparisons](ai-audio-clean-master/COMPARISONS.md) let you render loudness-matched 24-bit WAVs with different treatments for vocal clarity, drum attacks, stereo width, room ambience and timing.
+**New in v2.10.0** — [Vocal Dance 84](ai-audio-clean-master/COMPARISONS.md) is the default for compatible stem sessions. It blends the processed sound with the original across three frequency bands and restores the weight of drum hits. Choose **73** for the same blend without the extra drum adjustment.
 
 > **Work in progress:** This tool has been verified on electronic/synth, vocal-led dance/EDM, guitar-driven rock, and vocal/drum-driven hip-hop tracks, and includes an `acoustic` archetype for unplugged, jazz, and classical mixes. Always run the audition pass first and trust your ears.
 
 A standalone, 100% local Python DSP tool for cleaning up common technical artifacts in AI-generated tracks (from tools like Suno or Udio) without wrecking the mix.
 
-Standard WAV mastering runs offline on CPU with NumPy, SciPy and SoundFile. Install FFmpeg for the comparison command or MP3 export. You can use the command line, the local browser UI or the included skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex.
+Standard WAV mastering runs offline on CPU with NumPy, SciPy and SoundFile. Install FFmpeg for 84, 73, other numbered comparisons or MP3 export. You can use the command line, the local browser UI or the included skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex.
 
 ## Run it standalone (no AI agent required)
 
 Every audio step happens locally on your machine. Nothing is uploaded anywhere, and there are zero API or token costs.
 
-### Option 1: Zero-install one-liner with `uv`
+### Option 1 · Classic processing with a single script
 
-Because the script embeds PEP 723 dependency metadata, you don't even have to clone the repo or create a virtualenv:
+The single-file command runs the classic profiles. For 84 and 73 install the package below or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip).
 
 ```bash
 # Audition pass first (--profile auto detects electronic, vocal-dance, rock, hiphop, or acoustic from stems or stereo mix)
@@ -52,24 +52,48 @@ deai-master --input "/path/to/album_folder" --profile auto --mode full --also-fl
 deai-master-ui --open
 
 # 3. Full-length Vocal Dance comparisons (requires FFmpeg and 48 kHz stems)
-deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 19 34 38 --out-dir out/comparisons
+deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 73 84 --out-dir out/comparisons
 ```
 
-The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optional stems, profile (`Auto`, `Electronic / Synth`, `Vocal Dance / Pop-EDM`, `Rock / Guitar Band`, `Hip-Hop / R&B / Vocal-Drum`, or `Acoustic / Jazz / Classical`), and optional `No limiter / bus compressor` mode, plays the loudness-matched A/B audition right in the browser with jump buttons for each pair, prints the QA table, and exports the final 24-bit WAV (plus optional 32-bit float WAV and metadata-free 320 kbps MP3).
+The local web interface at `http://127.0.0.1:8765` offers the same finish selector, playback controls for matched auditions and downloads of the master and its measurement report.
 
-### Vocal Dance comparisons (v2.9.0)
+### Choose a Vocal Dance finish
 
-Use `deai-master-compare` to compare a treatment with its control. For example, try 19 for protected parallel compression, 34 for frequency-dependent stereo balance and 38 for a room return that responds to the lead vocal. Each comparison uses 0% global varispeed and a 16% wet-to-dry RMS ratio. The [comparison guide](ai-audio-clean-master/COMPARISONS.md) covers the 31 released options, including the 07 control, and the additional local experiments in this checkout.
+| Choice | When to use it |
+| --- | --- |
+| `--fidelity auto` (default) | Use 84 for eligible Vocal Dance mixes. Other profiles, manual settings and unsupported formats keep their classic processing. |
+| `--fidelity 84` | Restore drum weight by adjusting the band below 705 Hz by up to 0.92 dB around hits. |
+| `--fidelity 73` | Use the same three-band blend when you prefer the kick without the extra correction. |
+| `--fidelity classic` | Keep the previous processing controls and profile speeds. |
 
-To compare the experimental finishes from this branch, use the repository command below. Version 70 applies a uniform direct blend. Version 73 varies the blend across the bass, vocal range and treble. Version 84 adds bass correction around drum hits. The JSON reports include drum peak, 25 ms RMS and crest factor errors.
+Both 84 and 73 use individual stems, transient protection, section tonal matching, source-aware treble, a 16% room return and 0% global varispeed. The frame count is unchanged. The small stereo-linked timing movements remain. The output has no final limiter. The renderer stops on clipping, a true peak above −1 dBTP or a loudness difference over 0.05 LU from the original.
+
+Use aligned **48 kHz stereo WAVs**, at least two seconds long with identical frame counts divisible by 960 (20 ms). Put the mix outside the stem folder. Include one lead vocal and one drum stem. Check musical alignment and use the actual tempo. The main command estimates BPM if omitted.
 
 ```bash
-python -m experiments.v290 --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 70 73 84 --out-dir out/fidelity
+# Audition the default on a compatible Vocal Dance mix
+deai-master --input "mix.wav" --stems-dir "mix Stems" --profile vocal-dance --mode audition
+
+# Request an exact finish on a full-length master
+deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity 84 --mode full
+deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity 73 --mode full
 ```
 
-Supply the track tempo and aligned 48 kHz stereo WAVs with the same frame count in whole 20 ms blocks. Include one lead vocal and one drum stem. The command writes a full-length 24-bit WAV and a JSON measurement report for each requested version. It checks true peak and loudness before writing and preserves existing files.
+An explicit 84 or 73 selects Vocal Dance when the profile is Auto and rejects incompatible settings. With both selectors on Auto, the genre detector decides first. For a known Vocal Dance track, select that profile or specify the finish. Automatic finish selection respects manual stem, tone, treble, limiter, room and bypass controls. Nonzero global speed, 4× oversampling, a custom seed or Python metering also select classic processing. Check `profile`, `fidelity` and `varispeed_pct` in the summary.
 
-Comparisons are available through the installed command and the bundled `scripts/compare_vocal_dance.py`. The regular mastering command, single-file download and browser UI keep their existing presets and defaults.
+Auditions of 84 and 73 render the entire song in memory, then cut aligned, loudness-matched excerpts. This takes about as long as a full render. Full mode writes a 24-bit WAV, a JSON report and listening excerpts. With these finishes `--also-float32` copies the final 24-bit samples to a float file.
+
+### Compare full-length masters
+
+```bash
+# One 84.wav and 84.json by default
+deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --out-dir out/default
+
+# Compare both and print drum and tonal errors
+deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 73 84 --out-dir out/pair
+```
+
+Use `--versions 73` for 73 alone. The [comparison guide](ai-audio-clean-master/COMPARISONS.md) covers all 43 treatments and the bundled `scripts/compare_vocal_dance.py` command. Comparisons require BPM and a fresh output location. Their reports include loudness, true peak, stereo balance, drum measurements and a SHA-256 checksum.
 
 ### Vocal Dance stems and room presets (v2.8.0)
 
@@ -84,7 +108,7 @@ deai-master --input "mix.wav" --stems-dir "mix Stems" --profile vocal-dance --ro
 
 | Preset | What you hear |
 | --- | --- |
-| `off` (default) | Keeps previous settings and allows individual controls. |
+| `off` (default) | Disables the classic room preset. The built-in room in 84 and 73 stays active. |
 | `reference` (53) | Separate vocal and instrument rooms with drum ducking. The bass stem stays dry. |
 | `balanced` (56) | Adds a section-dependent cut of up to 0.75 dB at 4–10 kHz in the room side channel when it exceeds the original. |
 | `refined` (58) | Builds on Balanced with 44 ms vocal pre-delay and softer early instrument reflections. The decay receives the energy removed from the first 40 ms. |
@@ -97,7 +121,7 @@ The preset numbers refer to the listening comparisons that informed the designs.
 
 ### Vocal Dance tone and treble controls (v2.7.0 / v2.7.1)
 
-With the default settings, Vocal Dance uses the v2.6.2 whole-track tonal match and high-frequency regeneration. The CLI and local web UI offer two independent options.
+Classic Vocal Dance starts with the v2.6.2 whole-track tonal match and high-frequency regeneration. The CLI and local web UI offer two independent options.
 
 | Setting | Effect |
 | --- | --- |
@@ -120,12 +144,12 @@ Rather than chasing one-off presets per subgenre, the engine groups music into f
 | Profile | Best for | Stem Split | Default Varispeed | Auto-Routing Signal |
 | :--- | :--- | :--- | :---: | :--- |
 | **`electronic`** | Instrumental/Synth-led EDM, House, Techno, Trance, Ambient | 2-way vocal-guarded (`Synth/Target` + `Backing`) | `0.0%` | Synth/Keys equal or exceed Vocals / wide stereo pad wall |
-| **`vocal-dance`** | Vocal EDM, Progressive House, Dance-Pop, Electropop, Melodic Bass | 4-way (`Vocals` + `Drums` + `Bass` + `Synth/Melodic`) | `+1.25%` | Vocals beat Synth/Keys (`+3 dB` in `2-16 kHz`) while Synths stay active |
+| **`vocal-dance`** | Vocal EDM, Progressive House, Dance-Pop, Electropop, Melodic Bass | Individual stems for 84 and 73, four groups for Classic | `0%` (84/73) or `+1.25%` (Classic) | Vocals beat Synth/Keys (`+3 dB` in `2-16 kHz`) while Synths stay active |
 | **`rock`** | Rock, Metal, Indie, Punk, Country, Acoustic Band | 4-way (`Vocals` + `Drums` + `Guitar` + `Bass/Rest`) | `+1.15%` | Guitar dominates mix / live-band mid-high dynamics |
 | **`hiphop`** | Hip-Hop, Trap, R&B, Vocal Pop, Soul, Afrobeats, Reggaeton | 4-way (`Vocals` + `Drums` + `Bass` + `Sample/Melodic`) | `+1.10%` | Vocals + Drums dominate `2-16 kHz` (`>= +12 dB` over Synth) / punchy sub pulses |
 | **`acoustic`** | Solo Piano, Jazz, Classical, Strings, Acoustic Vocal Ballads | 4-way (`Vocals` + `Keys/Strings` + `Acoustic` + `Bass/Perc`) | `0.0%` | Drums + Synth quiet or minimal `<120 Hz` sub energy |
 
-Detailed per-profile DSP chains:
+### Classic profile processing
 
 - **`electronic`**: Re-amps the dominant synth/bleed stem with 8x Class-A warmth, 12-tap Lanczos-6 BBD chorus, and subtle BPM delay; then applies 4097-tap linear-phase comb flattening, 8x-oversampled analog air above `15.2 kHz` (keeping `4 to 15 kHz` sparkling open), elliptical `<95 Hz` sub-mono tightening + M/S stereo bloom (`+0.75 dB` Side `>350 Hz`), a 2049-tap linear-phase mastering contour (`+0.45 dB @ 55 Hz`, `-0.55 dB @ 240 Hz`, `+0.30 dB @ 9.5 kHz`), and `1.2%` console crosstalk.
 - **`vocal-dance`**: Energy-adaptive Balanced-HiFi 8x per-stem chains across all four groups (peak-only de-ess + 8x triode warmth + clean `2.2%` short studio plate on vocals, dry `18%` sub-105 Hz protected parallel tape drums with zero room haze, sub-115 Hz protected clean 8x bass warmth, and 8x Class-A + `>950 Hz` Lanczos-6 BBD sheen + `2.8%` clean BPM stereo delay on synths/keys), followed by 4097-tap comb FIR (`<= 2.8 dB`), `11.2 kHz` 8x analog HF regeneration (`82%` replace, open to `22.6 kHz`), hybrid 5-stage allpass (stereo-linked mid + gentle high-band L/R preserving exact mono focus), `2.2%` tight early-reflection glue, true dual-mono 3-band bus glue (`<= 0.95 dB` GR, skipped when `--no-limiter` is set), smooth `±0.40 dB` dual-mono analog console L/R EQ tolerances, wobble-free constant `+1.25%` tape varispeed, elliptical `<90 Hz` sub-mono + subtle air width, dual-mono 8x Class-A output transformers, 2049-tap linear-phase tonal lock (`35 Hz - 16 kHz` matched to original), and `1.2%` console crosstalk.
@@ -148,7 +172,7 @@ python3 tests/test_regression.py --real-root "/path/to/reference_tracks"
 
 ### Built-in portability details
 
-- Standard WAV mastering uses `ffmpeg ebur128` when available. Without FFmpeg, or with `--python-lufs`, it uses the built-in Python loudness and true-peak meter. The separate comparison command requires FFmpeg.
+- Standard WAV mastering uses `ffmpeg ebur128` when available. Without FFmpeg, or with `--python-lufs`, it uses the built-in Python loudness and true-peak meter. Finishes 84 and 73 and the comparison command require FFmpeg.
 - **Auto audition ranges**: `--audition-ranges auto` (the default) scans the track and picks an exposed opening, the strongest melodic/target-stem hook, and the densest chorus automatically.
 - **Kick-band BPM detection**: When a Drums stem is present, BPM is measured from the 40 to 140 Hz kick band so the subtle analog delay tail locks to the real tempo instead of a subharmonic.
 - **Batch folder mode**: Passing a folder to `--input` processes every `.wav` inside and automatically pairs sibling `<TrackName> Stems/` directories when they exist.
@@ -163,7 +187,7 @@ Tracks exported from generative music services usually share a handful of measur
 - Overly static high-frequency phase alignment and sterile synth textures.
 - Rigid, quantized timing.
 
-What it does **not** touch: lyrics, vocal pronunciation, songwriting, or arrangement. And it does not guarantee any particular score on third-party AI detectors (SubmitHub, Deezer, IRCAM, etc.), since those inspect deeper neural features beyond surface audio artifacts.
+The tool preserves the lyrics, performances and arrangement. It runs locally and cannot predict or guarantee third-party detector scores.
 
 ## Why the DSP chain is built this way
 
@@ -171,10 +195,10 @@ Earlier attempts using FluidSynth stem swaps, STFT sinusoidal peak tracking (`SM
 
 To avoid those issues, the script splits the work into two parts:
 
-1. **Optional stem re-amp (if you have stems).** In `electronic` mode, it finds correlated bleed stems (`r > 0.35`), shields vocals with a `1.4x` weight, and runs an 87.5%-overlap additive 2-way Wiener split (`original == target_stem + backing` to `~1e-16` error, sub-90 Hz protected) with 8x Class-A warmth and Lanczos-6 BBD chorus. In `vocal-dance`, `rock`, `hiphop`, and `acoustic` modes, it runs an exact 4-way additive Wiener partition with energy-adaptive per-stem drive scaling (`0.80x` to `1.18x`) so every dominant stem gets dedicated 8x-oversampled studio processing while keeping sub-bass clean.
+1. **Optional stem re-amp (if you have stems).** In `electronic` mode, it finds correlated bleed stems (`r > 0.35`), shields vocals with a `1.4x` weight, and runs an 87.5%-overlap additive 2-way Wiener split (`original == target_stem + backing` to `~1e-16` error, sub-90 Hz protected) with 8x Class-A warmth and Lanczos-6 BBD chorus. In classic `vocal-dance`, `rock`, `hiphop`, and `acoustic` modes, it runs an exact 4-way additive Wiener partition with energy-adaptive per-stem drive scaling (`0.80x` to `1.18x`) so every dominant stem gets dedicated 8x-oversampled studio processing while keeping sub-bass clean.
 2. **Full-mix pass without STFT framing.** The full mix goes through a 4097-tap Blackman-windowed linear-phase FIR to cut stationary comb peaks, 8x-oversampled envelope-gated harmonic air regeneration (gated to zero in quiet gaps), a flat-magnitude 2nd-order allpass cascade, slow tonal drift, stereo-linked Lanczos-8 micro-timing variation (identical L/R read pointers so there is no flanging), elliptical sub-bass mono tightening + M/S width bloom, light 8x M/S Class-A bus saturation above 100 to 120 Hz, and console crosstalk.
 
-Audition and full renders target the original integrated LUFS. After gain matching, the engine checks for peaks between samples. At `-1.2 dBTP` or higher it applies an oversampled soft-knee ceiling, then rechecks the processed signal to keep it at or below `-1.0 dBTP`. Peak safety takes priority if matching loudness would exceed the limit. Use `--no-limiter` to bypass bus compression and true-peak limiting for downstream mastering. This mode retains gain-only sample headroom protection at `-0.5 dBFS`.
+Classic audition and full renders target the original integrated LUFS. After gain matching, the engine checks for peaks between samples. At `-1.2 dBTP` or higher it applies an oversampled soft-knee ceiling, then rechecks the processed signal to keep it at or below `-1.0 dBTP`. Peak safety takes priority if matching loudness would exceed the limit. Use `--no-limiter` to bypass bus compression and true-peak limiting for downstream mastering. This mode retains gain-only sample headroom protection at `-0.5 dBFS`.
 
 Output is 24-bit PCM with TPDF dither and an optional 32-bit float file. If something sounds off on a specific track, use `--skip-stem-reamp` or `--skip-mix-cleanup` to isolate which pass caused it.
 
@@ -232,6 +256,7 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 ├── deai_master/                       # Installable standalone package (CLI + offline web UI)
 │   ├── __init__.py
 │   ├── cli.py
+│   ├── comparisons/                   # Source checkout import path for the shared renderer
 │   ├── _engine.py
 │   └── web_ui.py
 ├── dist/
@@ -242,6 +267,8 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 │   ├── codex.md
 │   └── models.md
 ├── tests/
+│   ├── test_fidelity.py               # Three-band blend, fades and drum correction
+│   ├── test_fidelity_defaults.py      # Default routing, full master and audition parity
 │   ├── test_comparison_io.py          # Stem selection and failed exports
 │   ├── test_v290_experiments.py       # Comparison timing, metering and 24-bit output
 │   ├── test_individual_stems.py       # Instrument roles, attack protection and return levels

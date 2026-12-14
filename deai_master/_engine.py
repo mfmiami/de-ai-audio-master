@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.9.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.10.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -27,7 +27,12 @@ metadata-free 320 kbps MP3 export:
      mastering contour (+0.45 dB @ 55 Hz, -0.55 dB @ 240 Hz, +0.30 dB @ 9.5 kHz), 1.2% console
      crosstalk, and 24-bit 1-LSB TPDF clean 44-byte WAV export.
 
-- vocal-dance (vocal-led electronic: Progressive House, Vocal EDM, Dance-Pop, Electropop, Melodic Bass):
+- vocal-dance with compatible stems, FFmpeg and the packaged comparison modules:
+  Use 84 by default, or 73 without the drum-body adjustment. Both preserve the full
+  length with 0% global varispeed and a 16% room return. Use --fidelity classic
+  for the original settings described below.
+
+- classic vocal-dance (vocal-led electronic: Progressive House, Vocal EDM, Dance-Pop, Electropop, Melodic Bass):
   1. 87.5%-overlap exact additive 4-way Wiener partition (Vocals + Drums + Bass + Synth/Melodic)
   2. Energy-adaptive per-stem 8x studio chains (peak-only de-ess + 8x triode warmth + clean 2.2%
      short studio plate on vocals, dry sub-105 Hz protected 18% parallel 8x tape drums with zero
@@ -203,13 +208,13 @@ def write_wav_24bit_tpdf(path, x_float64, sr, seed=9999):
     sf.write(path, y, sr, subtype="PCM_24")
 
 
-def write_clean_mp3(wav_path, mp3_path, bitrate="320k"):
+def write_clean_mp3(wav_path, mp3_path, bitrate="320k", *, overwrite=True):
     """Encode a metadata-free MP3 from a rendered WAV using ffmpeg (if installed)."""
     if not _HAS_FFMPEG:
         print("Warning: ffmpeg not found; skipping --mp3 export.")
         return None
     cmd = [
-        "ffmpeg", "-y", "-v", "error", "-i", wav_path,
+        "ffmpeg", "-y" if overwrite else "-n", "-v", "error", "-i", wav_path,
         "-map_metadata", "-1", "-id3v2_version", "0",
         "-c:a", "libmp3lame", "-b:a", bitrate, mp3_path,
     ]
@@ -2436,6 +2441,20 @@ def parse_ranges(spec):
     return [(float(p.split("-")[0]), float(p.split("-")[1])) for p in spec.split(",")]
 
 
+FIDELITY_MODES = ("auto", "84", "73", "classic")
+
+
+def _fidelity_runner():
+    """Resolve the bundled renderer without requiring it for single-file installs."""
+    if __package__ == "deai_master":
+        from .comparisons import mastering
+    elif os.path.isfile(os.path.join(os.path.dirname(__file__), "deai_compare", "mastering.py")):
+        from deai_compare import mastering
+    else:
+        return None
+    return mastering
+
+
 def process_track(
     input_path,
     out_dir,
@@ -2460,11 +2479,37 @@ def process_track(
     individual_stems=False,
     transient_protection=False,
     room_preset="off",
+    fidelity="auto",
 ):
     """Core standalone processing entry point usable from CLI, batch mode, or local web UI."""
     os.makedirs(out_dir, exist_ok=True)
     t0 = time.time()
     stem_base = os.path.splitext(os.path.basename(input_path))[0]
+    fidelity = str(fidelity)
+    if fidelity not in FIDELITY_MODES:
+        raise ValueError(f"Unknown fidelity setting {fidelity!r}. Choose from {FIDELITY_MODES}")
+    automatic = fidelity == "auto"
+    manual = (individual_stems or transient_protection or section_tonal_matching
+              or source_aware_treble or no_limiter or room_preset != "off"
+              or skip_stem_reamp or skip_mix_cleanup)
+    candidate = (profile in ("auto", "vocal-dance") and stems_dir and not manual)
+    if fidelity != "classic" and (not automatic or candidate):
+        runner = _fidelity_runner()
+        if runner is None:
+            if not automatic:
+                raise ValueError("Install the complete package or skill folder for 84 and 73")
+            print("Using classic processing because the comparison modules are unavailable.")
+        else:
+            result = runner.try_master(
+                input_path, out_dir, stems_dir, fidelity=fidelity, profile=profile,
+                varispeed_pct=varispeed_pct, room_preset=room_preset, oversample=oversample,
+                skip_stem=skip_stem_reamp, skip_mix=skip_mix_cleanup, python_lufs=force_python_lufs,
+                seed=seed, bpm=bpm, mode=mode, ranges=audition_ranges,
+                also_float32=also_float32, also_mp3=also_mp3, started=t0,
+            )
+            if result is not None:
+                return result
+
     lufs_backend = "python-bs1770" if (force_python_lufs or not _HAS_FFMPEG) else "ffmpeg-ebur128"
     os_factor = 4 if int(oversample) <= 4 else 8
 
@@ -2668,6 +2713,7 @@ def process_track(
         write_wav_24bit_tpdf(out_wav, np.concatenate(pieces, axis=0), sr, seed=seed)
         result = {
             "mode": "audition",
+            "fidelity": "classic",
             "profile": active_profile,
             "oversample": os_factor,
             "varispeed_pct": vs_pct,
@@ -2736,6 +2782,7 @@ def process_track(
 
     summary = {
         "mode": "full",
+        "fidelity": "classic",
         "profile": active_profile,
         "oversample": os_factor,
         "varispeed_pct": vs_pct,
@@ -2782,9 +2829,9 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.9.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.10.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.9.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.10.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
     ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",
@@ -2792,7 +2839,7 @@ def main():
     ap.add_argument("--target-stem", default="auto",
                     help="Target melodic stem substring for electronic profile ('auto' picks loudest non-core stem)")
     ap.add_argument("--varispeed-pct", type=float, default=None,
-                    help="Optional tape varispeed %% (default: 0.0 electronic/acoustic, +1.25 vocal-dance, +1.15 rock, +1.10 hiphop; pass 0 for exact duration)")
+                    help="Optional tape varispeed %% (default: 0.0 electronic/acoustic/84/73, +1.25 classic vocal-dance, +1.15 rock, +1.10 hiphop; pass 0 for exact duration)")
     ap.add_argument("--oversample", type=int, choices=[4, 8], default=8,
                     help="Internal oversampling factor for saturation & HF regeneration (default: 8 = 384 kHz; use 4 for faster batch runs)")
     ap.add_argument("--bpm", type=float, default=None, help="Track BPM (auto-estimated from Drums/mix if omitted)")
@@ -2805,6 +2852,9 @@ def main():
                     help="Vocal Dance: match tonal balance locally on a six-second grid")
     ap.add_argument("--source-aware-treble", action="store_true",
                     help="Vocal Dance: adapt high-frequency regeneration to the original mix (experimental)")
+    ap.add_argument("--fidelity", choices=FIDELITY_MODES, default="auto",
+                    help="Auto uses 84 on eligible Vocal Dance sessions. Select 84 explicitly, "
+                         "73 without drum correction, or classic for manual processing.")
     ap.add_argument("--room-preset", choices=ROOM_PRESETS, default="off",
                     help="Vocal Dance with aligned stems: 16%% room, 0%% varispeed, individual stems, "
                          "transient protection, section tone and source-aware treble")
@@ -2848,6 +2898,7 @@ def main():
                 individual_stems=args.individual_stems,
                 transient_protection=args.transient_protection,
                 room_preset=args.room_preset,
+                fidelity=args.fidelity,
                 also_float32=args.also_float32,
                 also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
@@ -2873,6 +2924,7 @@ def main():
             individual_stems=args.individual_stems,
             transient_protection=args.transient_protection,
             room_preset=args.room_preset,
+            fidelity=args.fidelity,
             also_float32=args.also_float32,
             also_mp3=args.mp3,
             force_python_lufs=args.python_lufs,

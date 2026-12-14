@@ -1,26 +1,13 @@
-"""CLI entry point that forwards directly to the self-contained skill script."""
+"""CLI entry point for the installed package and source checkout."""
 
-import importlib.util
-import os
+if not __package__:
+    # Also support running python deai_master/cli.py from a checkout.
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from deai_master import _engine as engine
 
-def _load_engine():
-    # Support both editable/source checkout and installed package layouts
-    pkg_dir = os.path.dirname(os.path.abspath(__file__))
-    candidates = [
-        os.path.join(pkg_dir, "_engine.py"),
-        os.path.join(os.path.dirname(pkg_dir), "ai-audio-clean-master", "scripts", "clean_analog_master.py"),
-    ]
-    for path in candidates:
-        if os.path.isfile(path):
-            spec = importlib.util.spec_from_file_location("deai_master_engine", path)
-            mod = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(mod)
-            return mod
-    raise FileNotFoundError(f"Could not locate DSP engine in {candidates}")
-
-
-engine = _load_engine()
 process_track = engine.process_track
 main = engine.main
 
