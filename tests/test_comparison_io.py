@@ -1,6 +1,7 @@
 """Input selection and failed-write handling for Vocal Dance comparisons."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import errno
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,10 +10,24 @@ from unittest.mock import patch
 import numpy as np
 import soundfile as sf
 
+from experiments.v290.__main__ import _print_comparison
 from experiments.v290.render import SR, Stems, _write_pair, dsp, output_paths, studio
 
 
 class ComparisonIOTests(unittest.TestCase):
+    def test_pair_shows_counts_and_errors_in_fixed_order_with_missing_measurements(self):
+        stream = io.StringIO()
+        row = dict(hits=0, drum90=None, active_hits_25ms=5, rms25_p90=.4567,
+                   crest25_p90=.23, tone=.0149)
+        with redirect_stdout(stream):
+            _print_comparison({73: row})
+            _print_comparison({70: row, 84: row})
+            self.assertEqual(stream.getvalue(), "")
+            _print_comparison({84: dict(row, rms25_p90=0., tone=None), 73: row})
+        lines = stream.getvalue().splitlines()
+        self.assertEqual(lines[2].split(), ["73", "0", "n/a", "5", "0.457", "0.230", "0.015"])
+        self.assertEqual(lines[3].split(), ["84", "0", "n/a", "5", "0.000", "0.230", "n/a"])
+
     def test_dry_mix_uses_validated_stems_and_drum_role(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory) / "Stems [Live]"

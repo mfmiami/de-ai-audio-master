@@ -53,7 +53,7 @@ On a short clip, the fades alone can shift loudness by more than 0.05 LU. If nee
 
 To compare a uniform blend with a three-band blend, use `--versions 70 73`. Version 73 filters only the difference between the processed and aligned direct signals. Both channels use the same centered filters. The three shares describe the passbands, with smooth transitions at the crossover frequencies. They do not change the room send. The JSON report lists the two crossover frequencies and the three shares from low to high.
 
-To check drum definition, use `--versions 73 84`. Both use the same three-band blend, room level and short fades. Listen for the weight of the kick behind the vocal and compare the peak and 25 ms measurements below. The 0.92 dB limit applies to the bass correction itself, before the subsequent peak and loudness adjustments.
+To check drum definition, use `--versions 73 84`. Both use the same three-band blend, room level and short fades. Requesting both prints adds a side-by-side table in the terminal. It shows counts for peaks and attacks, the three 90th-percentile drum errors, and the mean absolute tonal error. The table shows `n/a` when a measurement is unavailable. Listen for the weight of the kick behind the vocal and compare the peak and 25 ms measurements below. The 0.92 dB limit applies to the bass correction itself, before the subsequent peak and loudness adjustments.
 
 The runner rebuilds prerequisite versions in memory, including intermediate 24-bit rounding. You can request one version directly. Long tracks and large stem sets can require several GB of RAM. Timing experiments stop if they exceed 20 ms of displacement or 3.5 cents of local rate change.
 
