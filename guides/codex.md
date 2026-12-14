@@ -61,7 +61,15 @@ Full render after listening:
 
 > Audition sounds clean. Measure the kick BPM from the Drums stem, run `--mode full` with that `--bpm`, verify the 44-byte WAV header and QA summary, and copy the 24-bit master to `~/Downloads/`.
 
-## 6. Practical notes
+## 6. Compare Vocal Dance treatments
+
+With the v2.9.0 folder installed, try the following prompt.
+
+> Use `$ai-audio-clean-master` to compare Vocal Dance versions 19, 34 and 38 on my 48 kHz mix and matching stems. Check the tempo and alignment, keep 16% room ambience and 0% global varispeed, and export the full-length 24-bit WAVs with measurement reports to a new directory.
+
+See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem requirements and the numbered treatments. FFmpeg is required. The regular audition and mastering workflow is unchanged.
+
+## 7. Practical notes
 
 - **Workspace access**: If your Codex session is restricted to the current repo directory, either copy your track and stems into a scratch folder inside the workspace first or approve read/write access to `~/Downloads` when prompted.
 - **No stems**: Omit `--stems-dir` and the script runs the full-mix chain only.

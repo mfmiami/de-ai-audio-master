@@ -1,10 +1,12 @@
 # De-AI Audio Master
 
+**New in v2.9.0** — [Vocal Dance comparisons](ai-audio-clean-master/COMPARISONS.md) let you render loudness-matched 24-bit WAVs with different treatments for vocal clarity, drum attacks, stereo width, room ambience and timing.
+
 > **Work in progress:** This tool has been verified on electronic/synth, vocal-led dance/EDM, guitar-driven rock, and vocal/drum-driven hip-hop tracks, and includes an `acoustic` archetype for unplugged, jazz, and classical mixes. Always run the audition pass first and trust your ears.
 
 A standalone, 100% local Python DSP tool for cleaning up common technical artifacts in AI-generated tracks (from tools like Suno or Udio) without wrecking the mix.
 
-It runs completely offline on CPU with only `numpy`, `scipy`, and `soundfile` (`ffmpeg` is optional). You can use it as a standalone CLI, a zero-install `uv` one-liner, a local drag-and-drop browser UI, or optionally pair it with an AI coding agent using the included skill for Antigravity, Claude Code / Claude Desktop, and OpenAI Codex.
+Standard WAV mastering runs offline on CPU with NumPy, SciPy and SoundFile. Install FFmpeg for the comparison command or MP3 export. You can use the command line, the local browser UI or the included skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex.
 
 ## Run it standalone (no AI agent required)
 
@@ -39,7 +41,7 @@ pipx install git+https://github.com/mfmiami/de-ai-audio-master.git
 # pip install git+https://github.com/mfmiami/de-ai-audio-master.git
 ```
 
-That gives you two commands:
+The package installs three commands.
 
 ```bash
 # 1. Standalone CLI (single track OR a whole folder of WAVs in batch mode)
@@ -48,9 +50,20 @@ deai-master --input "/path/to/album_folder" --profile auto --mode full --also-fl
 
 # 2. Local browser UI (100% offline, zero extra dependencies)
 deai-master-ui --open
+
+# 3. Full-length Vocal Dance comparisons (requires FFmpeg and 48 kHz stems)
+deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 19 34 38 --out-dir out/comparisons
 ```
 
 The local web UI starts on `http://127.0.0.1:8765`, lets you pick a WAV, optional stems, profile (`Auto`, `Electronic / Synth`, `Vocal Dance / Pop-EDM`, `Rock / Guitar Band`, `Hip-Hop / R&B / Vocal-Drum`, or `Acoustic / Jazz / Classical`), and optional `No limiter / bus compressor` mode, plays the loudness-matched A/B audition right in the browser with jump buttons for each pair, prints the QA table, and exports the final 24-bit WAV (plus optional 32-bit float WAV and metadata-free 320 kbps MP3).
+
+### Vocal Dance comparisons (v2.9.0)
+
+Use `deai-master-compare` to compare a treatment with its control. For example, try 19 for protected parallel compression, 34 for frequency-dependent stereo balance and 38 for a room return that responds to the lead vocal. Each comparison uses 0% global varispeed and a 16% wet-to-dry RMS ratio. The [comparison guide](ai-audio-clean-master/COMPARISONS.md) covers all 31 options, including the 07 control.
+
+Supply the track tempo and aligned 48 kHz stereo WAVs with the same frame count in whole 20 ms blocks. Include one lead vocal and one drum stem. The command writes a full-length 24-bit WAV and a JSON measurement report for each requested version. It checks true peak and loudness before writing and preserves existing files.
+
+Comparisons are available through the installed command and the bundled `scripts/compare_vocal_dance.py`. The regular mastering command, single-file download and browser UI keep their existing presets and defaults.
 
 ### Vocal Dance stems and room presets (v2.8.0)
 
@@ -129,7 +142,7 @@ python3 tests/test_regression.py --real-root "/path/to/reference_tracks"
 
 ### Built-in portability details
 
-- **No `ffmpeg` required**: Uses `ffmpeg ebur128` when available, and automatically falls back to a built-in pure-Python ITU-R BS.1770-4 K-weighted LUFS/LRA + 4x-oversampled True Peak engine when `ffmpeg` isn't installed (or when `--python-lufs` is passed).
+- Standard WAV mastering uses `ffmpeg ebur128` when available. Without FFmpeg, or with `--python-lufs`, it uses the built-in Python loudness and true-peak meter. The separate comparison command requires FFmpeg.
 - **Auto audition ranges**: `--audition-ranges auto` (the default) scans the track and picks an exposed opening, the strongest melodic/target-stem hook, and the densest chorus automatically.
 - **Kick-band BPM detection**: When a Drums stem is present, BPM is measured from the 40 to 140 Hz kick band so the subtle analog delay tail locks to the real tempo instead of a subharmonic.
 - **Batch folder mode**: Passing a folder to `--input` processes every `.wav` inside and automatically pairs sibling `<TrackName> Stems/` directories when they exist.
@@ -205,7 +218,11 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 ├── ai-audio-clean-master/             # Self-contained agent skill folder (PEP 723 script)
 │   ├── SKILL.md
 │   ├── agents/openai.yaml
-│   └── scripts/clean_analog_master.py
+│   ├── COMPARISONS.md
+│   └── scripts/
+│       ├── clean_analog_master.py
+│       ├── compare_vocal_dance.py
+│       └── deai_compare/              # Also packaged as deai_master.comparisons
 ├── deai_master/                       # Installable standalone package (CLI + offline web UI)
 │   ├── __init__.py
 │   ├── cli.py
@@ -219,6 +236,8 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 │   ├── codex.md
 │   └── models.md
 ├── tests/
+│   ├── test_comparison_io.py          # Stem selection and failed exports
+│   ├── test_v290_experiments.py       # Comparison timing, metering and 24-bit output
 │   ├── test_individual_stems.py       # Instrument roles, attack protection and return levels
 │   ├── test_room_presets.py           # Presets, format, timing and validation
 │   ├── test_room_ui.py                # Local UI controls and request handling
