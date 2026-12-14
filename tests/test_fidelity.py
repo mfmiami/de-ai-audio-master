@@ -180,6 +180,41 @@ class FidelityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "overlap"):
             fidelity.fade_edges(base[:1727])
 
+        with self.assertRaisesRegex(ValueError, "two samples"):
+            fidelity.fade_edges(base, fade_ms=(1, 0))
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "Needs FFmpeg for EBU R128 metering")
+    def test_loud_opening_shortens_fades_and_preserves_the_interior(self):
+        x, tracks, rate = make_synthetic_fixture("hiphop", dur_s=2.02, seed=172)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            stems = root / "stems"
+            stems.mkdir()
+            for name, audio in tracks.items():
+                sf.write(stems / name, audio, rate, subtype="PCM_24")
+            source = root / "source.wav"
+            sf.write(source, x, rate, subtype="PCM_24")
+            s = Session(source, stems, 92)
+            with patch.object(fidelity, "fade_edges", wraps=fidelity.fade_edges) as edit:
+                for k in (84, 73):
+                    s.export(k, root)
+                    data = json.loads((root / f"{k}.json").read_text())
+                    self.assertEqual(data["edge_fade_ms"], [6, 12])
+                    self.assertLessEqual(abs(data["metrics"]["lufs"] - s.target), .05)
+                    audio, _ = sf.read(root / f"{k}.wav")
+                    np.testing.assert_array_equal(audio[[0, -1]], 0.)
+                self.assertEqual(edit.call_count, 2)
+                base = edit.call_args_list[0].args[0]
+                np.testing.assert_array_equal(audio[288:-576], base[288:-576])
+
+    def test_no_fade_pair_can_bypass_the_loudness_check(self):
+        s = Session.__new__(Session)
+        s.target, s._edge_ms = -16., {}
+        with (patch("experiments.v290.render.meter", return_value={"lufs": -16.051}),
+              self.assertRaisesRegex(ValueError, "loudness check")):
+            s._fade(73, np.full((SR, 2), .125))
+        self.assertFalse(s._edge_ms)
+
     def test_weak_bands_and_width_corrections_are_bounded(self):
         a = np.tile([.25, .001], (500, 1))
         for i, (_, _, cut, boost, width, _) in enumerate(fidelity._BANDS):

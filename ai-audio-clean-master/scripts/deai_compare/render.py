@@ -14,6 +14,7 @@ from . import dsp
 from . import clarity, contour, fidelity, groove, harmonics, metrics, studio
 from .common import SR, meter, positions, printed
 
+MAX_LOUDNESS_ERROR = .05
 VERSIONS = (7, *range(11, 41), 42, 44, 49, 57, 58, 59, 69, 70, 73, 74, 75, 84)
 
 
@@ -82,6 +83,7 @@ class Session:
         self.backbeat_start = backbeat_start
         self.pos = positions(n)
         self.target = meter(self.x)["lufs"]
+        self._edge_ms = {}
 
     @cached_property
     def dry(self):
@@ -159,11 +161,21 @@ class Session:
             raise ValueError(f"Unknown comparison number: {k}")
         return printed(y, seed), mapped
 
+    def _fade(self, k, base):
+        """Keep the longest fade pair that leaves the rest of the print on target."""
+        for pair in ((12, 24), (6, 12), (3, 6), (1, 2)):
+            y = fidelity.fade_edges(base, fade_ms=pair)
+            if abs(meter(y)["lufs"] - self.target) <= MAX_LOUDNESS_ERROR:
+                self._edge_ms[k] = pair
+                return y
+            del y
+        raise ValueError(f"Comparison {k:02d} failed its loudness check at every fade length")
+
     @cached_property
     def three_band(self):
         direct = self._direct("three-band")
         base = fidelity.presence(57, self.x, direct, self.stem, self.pos, self.target)
-        return fidelity.fade_edges(base)
+        return self._fade(73, base)
 
     def render(self, k):
         if k == 84:
@@ -176,10 +188,11 @@ class Session:
             base = fidelity.presence(57, self.x, direct, self.stem, self.pos, self.target)
             del direct
             y = fidelity.adaptive_warmth(self.x, base, self.stem, self.pos, self.target)
-            return y, self.pos
+            del base
+            return self._fade(k, y), self.pos
         if k in (69, 70):
             base, pos = self.render(59 if k == 69 else 57)
-            return fidelity.fade_edges(base), pos
+            return self._fade(k, base), pos
         if k == 59:
             base, pos = self.render(57)
             return fidelity.warm(self.x, base, self.stem, pos, self.target), pos
@@ -208,7 +221,7 @@ class Session:
         stats["peak8"] = dsp._true_peak_db(y, 8)
         stats["clips"] = int(np.count_nonzero((y <= -1.) | (y >= 1. - 2**-23)))
         if (stats["clips"] or max(stats["dbtp"], stats["peak8"]) > -1.
-                or abs(stats["lufs"] - self.target) > .05):
+                or abs(stats["lufs"] - self.target) > MAX_LOUDNESS_ERROR):
             raise ValueError(f"Comparison {k:02d} failed its peak or loudness check: {stats}")
         stats.update(metrics.measure(self.x, y, self.stem("drums"), self.stem("lead"), pos))
         # The decoded array already has 24-bit dither. Do not add it a second time.
@@ -231,7 +244,7 @@ class Session:
             metadata["direct_crossovers_hz"] = fidelity.CROSSOVERS_HZ
             metadata["direct_processed_shares"] = fidelity.PROCESSED_SHARES
         if k in (69, 70, 73, 74, 75, 84):
-            metadata["edge_fade_ms"] = [12, 24]
+            metadata["edge_fade_ms"] = self._edge_ms[73 if k == 84 else k]
         if k == 40:
             metadata["backbeat_start"] = self.backbeat_start
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"

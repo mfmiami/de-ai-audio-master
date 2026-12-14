@@ -251,10 +251,12 @@ def warm(x, base, stem, pos, target):
     return printed(y, 2910)
 
 
-def fade_edges(base):
+def fade_edges(base, *, fade_ms=(12, 24)):
     """End at zero and dither only the edited frames of an existing 24-bit print."""
     y = base.copy()
-    start, tail = round(.012 * SR), round(.024 * SR)
+    start, tail = (round(ms * SR / 1000) for ms in fade_ms)
+    if min(start, tail) < 2:
+        raise ValueError("Each fade needs at least two samples")
     if len(y) < start + tail:
         raise ValueError("The opening and closing fades would overlap")
     for i, segment in enumerate((y[:start], y[-tail:][::-1])):
@@ -353,4 +355,4 @@ def adaptive_warmth(x, base, stem, pos, target):
     _short_peaks(x, y, drums, pos)
     contour.transient(x, y, pos, drums)
     match(y, target)
-    return fade_edges(printed(y, 2910))
+    return printed(y, 2910)
