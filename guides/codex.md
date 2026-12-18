@@ -61,15 +61,23 @@ Full render after listening:
 
 > Audition sounds clean. Measure the kick BPM from the Drums stem, run `--mode full` with that `--bpm`, verify the 44-byte WAV header and QA summary, and copy the 24-bit master to `~/Downloads/`.
 
-## 6. Compare Vocal Dance treatments
+## 6. Use Rap Focus
 
-With the full v2.10.0 folder installed, compatible Vocal Dance sessions default to 84. Set the profile explicitly for a known Vocal Dance track. Choose 73 to skip the extra drum correction.
+With v2.11.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts in whole 20 ms blocks. Include one lead vocal stem and one drum stem.
+
+> Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
+
+> Export the same Rap Focus settings as a 24-bit WAV. Check the frame count, loudness and true peak against the source, and save the measurement report alongside the WAV.
+
+## 7. Compare Vocal Dance treatments
+
+Compatible Vocal Dance sessions still default to 84. Set the profile explicitly for a known Vocal Dance track. Choose 73 to skip the extra drum correction.
 
 > Use `$ai-audio-clean-master` to compare Vocal Dance versions 73 and 84 on my 48 kHz mix and matching stems. Check the tempo and alignment, keep 16% room ambience and 0% global varispeed, and export the full-length 24-bit WAVs with measurement reports to a new directory.
 
 See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem requirements and the numbered treatments. FFmpeg is required. The main script accepts `--fidelity 84`, `--fidelity 73` and `--fidelity classic`. For 84 and 73 it renders the whole song in memory before taking its audition excerpts.
 
-## 7. Practical notes
+## 8. Practical notes
 
 - **Workspace access**: If your Codex session is restricted to the current repo directory, either copy your track and stems into a scratch folder inside the workspace first or approve read/write access to `~/Downloads` when prompted.
-- **No stems**: Omit `--stems-dir` and the script runs the full-mix chain only.
+- For a stereo mix without stems, omit `--stems-dir` and use the classic full-mix path. Rap Focus, 84 and 73 require stems.

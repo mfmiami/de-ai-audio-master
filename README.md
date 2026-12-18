@@ -1,6 +1,8 @@
 # De-AI Audio Master
 
-**New in v2.10.0** — [Vocal Dance 84](ai-audio-clean-master/COMPARISONS.md) is the default for compatible stem sessions. It blends the processed sound with the original across three frequency bands and restores the weight of drum hits. Choose **73** for the same blend without the extra drum adjustment.
+**New in v2.11.0** — [Rap Focus](#rap-focus-for-hip-hop) gives rap and hip-hop vocals and drums separate room sounds, protects drum attacks and keeps the bass out of the added ambience. Choose it with `--profile hiphop --fidelity rap` in the CLI or request Rap Focus in the installed skill.
+
+Existing defaults are unchanged. [Vocal Dance 84](ai-audio-clean-master/COMPARISONS.md) remains the default for compatible Vocal Dance sessions. Choose **73** for the same blend without the extra drum adjustment.
 
 > **Work in progress:** This tool has been verified on electronic/synth, vocal-led dance/EDM, guitar-driven rock, and vocal/drum-driven hip-hop tracks, and includes an `acoustic` archetype for unplugged, jazz, and classical mixes. Always run the audition pass first and trust your ears.
 
@@ -14,7 +16,7 @@ Every audio step happens locally on your machine. Nothing is uploaded anywhere, 
 
 ### Option 1 · Classic processing with a single script
 
-The single-file command runs the classic profiles. For 84 and 73 install the package below or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip).
+The single-file command runs the classic profiles. For Rap Focus, 84 or 73, install the package below or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip).
 
 ```bash
 # Audition pass first (--profile auto detects electronic, vocal-dance, rock, hiphop, or acoustic from stems or stereo mix)
@@ -59,9 +61,9 @@ The local web interface at `http://127.0.0.1:8765` offers Vocal Dance finish sel
 
 ### Rap Focus for hip-hop
 
-Choose **Rap Focus** (beta) with `--fidelity rap` for a rap or hip-hop mix with separate stems. The finish works with `--profile hiphop` or `--profile auto`. Selecting hip-hop alone keeps the classic settings. Automatic selection for every genre stays unchanged.
+Choose **Rap Focus** with `--fidelity rap` for a rap or hip-hop mix with separate stems. The finish works with `--profile hiphop` or `--profile auto`. Selecting hip-hop alone keeps the classic settings. Automatic selection for every genre stays unchanged.
 
-Install this checkout with `python3 -m pip install .` in a virtual environment, or run `python3 -m deai_master.cli` from the repository root. The stand-alone script requires the adjacent `deai_compare` directory. The v2.10.0 release predates this beta.
+Use the installed `deai-master` command below or run `python3 -m deai_master.cli` from the repository root. For the downloaded skill, replace `deai-master` with `python3 scripts/clean_analog_master.py` from the extracted folder and keep the adjacent `deai_compare` directory intact.
 
 ```bash
 deai-master --input "Song.wav" --stems-dir "Song Stems" \
@@ -167,7 +169,7 @@ Rather than chasing one-off presets per subgenre, the engine groups music into f
 | **`electronic`** | Instrumental/Synth-led EDM, House, Techno, Trance, Ambient | 2-way vocal-guarded (`Synth/Target` + `Backing`) | `0.0%` | Synth/Keys equal or exceed Vocals / wide stereo pad wall |
 | **`vocal-dance`** | Vocal EDM, Progressive House, Dance-Pop, Electropop, Melodic Bass | Individual stems for 84 and 73, four groups for Classic | `0%` (84/73) or `+1.25%` (Classic) | Vocals beat Synth/Keys (`+3 dB` in `2-16 kHz`) while Synths stay active |
 | **`rock`** | Rock, Metal, Indie, Punk, Country, Acoustic Band | 4-way (`Vocals` + `Drums` + `Guitar` + `Bass/Rest`) | `+1.15%` | Guitar dominates mix / live-band mid-high dynamics |
-| **`hiphop`** | Hip-Hop, Trap, R&B, Vocal Pop, Soul, Afrobeats, Reggaeton | 4-way (`Vocals` + `Drums` + `Bass` + `Sample/Melodic`) | `+1.10%` | Vocals + Drums dominate `2-16 kHz` (`>= +12 dB` over Synth) / punchy sub pulses |
+| **`hiphop`** | Hip-Hop, Trap, R&B, Vocal Pop, Soul, Afrobeats, Reggaeton | 4-way (`Vocals` + `Drums` + `Bass` + `Sample/Melodic`) | `+1.10%` classic, `0%` Rap Focus | Vocals + Drums dominate `2-16 kHz` (`>= +12 dB` over Synth) / punchy sub pulses |
 | **`acoustic`** | Solo Piano, Jazz, Classical, Strings, Acoustic Vocal Ballads | 4-way (`Vocals` + `Keys/Strings` + `Acoustic` + `Bass/Perc`) | `0.0%` | Drums + Synth quiet or minimal `<120 Hz` sub energy |
 
 ### Classic profile processing

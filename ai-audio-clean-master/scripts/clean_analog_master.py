@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.10.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.11.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -2829,9 +2829,9 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.10.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.11.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.10.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.11.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
     ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",

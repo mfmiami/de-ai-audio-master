@@ -1,4 +1,4 @@
 interface:
   display_name: "De-AI Audio Master"
-  short_description: "Local audio cleanup, stem processing and 24-bit mastering"
-  default_prompt: "Use $ai-audio-clean-master to audition my mix and stems, use 84 for compatible Vocal Dance tracks, and export a 24-bit master after approval."
+  short_description: "Local audio cleanup, Rap Focus and 24-bit stem processing"
+  default_prompt: "Use $ai-audio-clean-master to audition my mix and stems, check the dynamics and stereo balance, and export a 24-bit WAV after approval."
