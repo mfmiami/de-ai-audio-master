@@ -39,7 +39,7 @@ class Stems(Mapping):
                 raise ValueError("Keep the source mix separate from the stems")
             info = sf.info(file)
             if info.channels == 1 and (info.samplerate, info.frames) == (SR, frames):
-                raise UnsupportedLayout(f"Use a stereo stem for 84 and 73: {file.name}")
+                raise UnsupportedLayout(f"Use a stereo stem for this finish: {file.name}")
             if (info.samplerate, info.frames, info.channels) != (SR, frames, 2):
                 raise ValueError(f"Stem must match the stereo mix rate and length: {file.name}")
             self.roles.setdefault(dsp.individual_stem_role(file.name), []).append(file)
@@ -268,9 +268,14 @@ class Session:
             metadata["edge_fade_ms"] = self._edge_ms[73 if k == 84 else k]
         if k == 40:
             metadata["backbeat_start"] = self.backbeat_start
+        metadata.update(self.finish_details(k))
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"
         _write_pair(wav, report, raw, payload)
         return stats
+
+    def finish_details(self, k):
+        """Optional profile-specific report fields for a specialized session."""
+        return {}
 
 
 def _write_pair(wav, report, raw, payload):

@@ -1,6 +1,8 @@
 # Vocal Dance comparisons
 
-**v2.10.0 defaults to 84**. Select 73 for the same three-band blend without the final drum adjustment. All 31 comparisons from v2.9.0 remain available alongside 12 new treatments.
+**Vocal Dance still defaults to 84 in v2.11.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
+
+For Rap Focus, use the main command with `--profile hiphop --fidelity rap`. The numbered comparison command only covers Vocal Dance.
 
 Use this local runner to compare numbered treatments at the original mix's integrated loudness. It keeps global varispeed at 0% and sets the room return to 16% of the dry signal's RMS before summing. The engine still applies small stereo-linked timing changes.
 
@@ -12,7 +14,7 @@ Use Python 3.10 or later with the project's NumPy, SciPy and SoundFile dependenc
 deai-master-compare \
   --input /path/to/mix.wav \
   --stems-dir /path/to/stems \
-  --out-dir out/v2100 \
+  --out-dir out/comparisons \
   --bpm 128
 ```
 

@@ -2,11 +2,10 @@
 name: ai-audio-clean-master
 description: >-
   Clean and master local WAV mixes and aligned stems. Use for audio cleanup,
-  loudness-matched auditions, tonal matching, transient protection, optional
-  Vocal Dance mastering with aligned stems, numbered comparisons and verified
-  24-bit WAV exports.
+  loudness-matched auditions, tonal matching, transient protection, Rap Focus
+  for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.10.0"
+  version: "2.11.0"
   short-description: Local stem processing, stereo cleanup and 24-bit mastering
 ---
 
@@ -21,6 +20,19 @@ with the original at matched loudness and report audible limitations.
 2. **Never use watery spectral resynthesis or cheap MIDI swaps.** Do not use General MIDI / FluidSynth presets, STFT sinusoidal peak-tracking (`SMS`), broadband random-phase resynthesis, or STFT octave bin-copying above the HF cliff, because these create watery "MP3 birdie" or metallic artifacts on exposed sections.
 3. **Preserve stereo coherence and dynamics.** Never apply independent-channel time-warping (causes L/R phase drift/flanging), raw early-reflection room slap, chunked crossfade seams, or brickwall loudness slamming.
 4. **Stay honest about third-party detectors.** Never claim a SubmitHub or other external AI-detector score unless the user actually tests the exported file and reports the result. Report any local metrics separately.
+
+## Rap Focus for rap and hip-hop
+
+When the user requests Rap Focus, use `--profile hiphop --fidelity rap` in the main script for both audition and full export. Selecting hip-hop alone keeps the classic profile and its +1.10% speed setting. The automatic genre selector never enables Rap Focus.
+
+Use FFmpeg and matching 48 kHz stereo WAVs at least two seconds long with an equal frame count divisible by 960. Keep the mix outside the stem folder. Include exactly one lead vocal stem and one drum stem. Check the stem sum against the mix near the start, middle and end. If the inputs are incompatible, explain the problem before changing any settings.
+
+```bash
+python3 ./scripts/clean_analog_master.py --input "Song.wav" --stems-dir "Song Stems" \
+  --profile hiphop --fidelity rap --mode audition --out-dir "out/rap"
+```
+
+The finish processes vocals, drums, bass and instruments separately. The additional room return starts at 14.8% of reference RMS before edge fades and excludes the bass. Leave legacy room presets off, both processing stages on and the default seed in place. Rap Focus uses 8× oversampling, 0% global varispeed, stereo-linked microtiming and no final limiter. The BPM estimate only affects the report. Listen for the vocal center, kick definition and upper treble in stereo and mono.
 
 ## Choose the Vocal Dance finish
 
@@ -48,7 +60,7 @@ Collect from the user (or infer from the workspace):
 - Optional audition ranges (`--audition-ranges auto` by default, which picks an exposed opening, strongest hook, and densest chorus; or pass explicit ranges like `32-46,110-122`)
 - Whether to pause for A/B audition approval first (`--mode audition`, default) or render the full master directly (`--mode full`)
 
-Verify Python with NumPy, SciPy and SoundFile is available. Standard WAV mastering can use its built-in meter when FFmpeg is unavailable. MP3 export, finishes 84 and 73, and all numbered comparisons require FFmpeg.
+Verify Python with NumPy, SciPy and SoundFile is available. Standard WAV mastering can use its built-in meter when FFmpeg is unavailable. MP3 export, Rap Focus, finishes 84 and 73, and all numbered comparisons require FFmpeg.
 
 ### Optional full-length Vocal Dance comparisons
 
@@ -64,7 +76,7 @@ python3 ./scripts/compare_vocal_dance.py --input "mix.wav" --stems-dir "mix Stem
 Each successful treatment writes a full-length 24-bit WAV and matching JSON. Check the report and listen to the export. Report the measured loudness difference, both true peaks, clipping count, timing changes and relevant vocal and drum errors. Treat missing event measurements as unavailable. If a check fails, report the reason and retain any completed versions. No external checker runs as part of this command.
 
 ### Step 2: Run the Audition Pass First (Default)
-Run [scripts/clean_analog_master.py](./scripts/clean_analog_master.py) with the selected settings. For 84 and 73 the script processes the whole mix in memory, takes aligned excerpts and level-matches each pair. It saves only the audition WAV. This example uses the Vocal Dance default.
+Run [scripts/clean_analog_master.py](./scripts/clean_analog_master.py) with the selected settings. For Rap Focus, 84 and 73 the script processes the whole mix in memory, takes aligned excerpts and level-matches each pair. It saves only the audition WAV. This example uses the Vocal Dance default.
 
 ```bash
 python3 ./scripts/clean_analog_master.py \
@@ -120,7 +132,7 @@ python3 ./scripts/clean_analog_master.py \
   --mode full
 ```
 
-With 84 or 73, verify the JSON report beside the WAV. Confirm the requested version, file hash, frame count, zero clipping, both true peaks at or below −1 dBTP, and loudness within 0.05 LU of the mix. Report the measured timing changes and any limitations. The optional float file is a copy of the final 24-bit samples.
+With Rap Focus, 84 or 73, verify the JSON report beside the WAV. Confirm the requested finish, file hash, frame count, zero clipping, both true peaks at or below −1 dBTP, and loudness within 0.05 LU of the mix. For Rap Focus, verify `profile=hiphop`, `fidelity=rap`, `varispeed_pct=0` and the alignment checks. Report the measured timing changes and any limitations. The optional float file is a copy of the final 24-bit samples.
 
 Before delivering the full-length master, verify and report the following.
 - Format & header: original sample rate, 24-bit stereo PCM WAV (1-LSB TPDF dither), exact duration/sample count, clean 44-byte RIFF/WAVE header (zero leftover generator metadata).

@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.10.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.11.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -2441,7 +2441,7 @@ def parse_ranges(spec):
     return [(float(p.split("-")[0]), float(p.split("-")[1])) for p in spec.split(",")]
 
 
-FIDELITY_MODES = ("auto", "84", "73", "classic")
+FIDELITY_MODES = ("auto", "84", "73", "classic", "rap")
 
 
 def _fidelity_runner():
@@ -2497,7 +2497,7 @@ def process_track(
         runner = _fidelity_runner()
         if runner is None:
             if not automatic:
-                raise ValueError("Install the complete package or skill folder for 84 and 73")
+                raise ValueError("Install the complete package or skill folder for this finish")
             print("Using classic processing because the comparison modules are unavailable.")
         else:
             result = runner.try_master(
@@ -2829,9 +2829,9 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.10.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.11.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.10.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.11.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
     ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",
@@ -2839,7 +2839,9 @@ def main():
     ap.add_argument("--target-stem", default="auto",
                     help="Target melodic stem substring for electronic profile ('auto' picks loudest non-core stem)")
     ap.add_argument("--varispeed-pct", type=float, default=None,
-                    help="Optional tape varispeed %% (default: 0.0 electronic/acoustic/84/73, +1.25 classic vocal-dance, +1.15 rock, +1.10 hiphop; pass 0 for exact duration)")
+                    help="Tape varispeed %%. The 84, 73 and rap finishes require 0. "
+                         "Classic defaults are 0 for electronic/acoustic, +1.25 for vocal-dance, "
+                         "+1.15 for rock and +1.10 for hiphop.")
     ap.add_argument("--oversample", type=int, choices=[4, 8], default=8,
                     help="Internal oversampling factor for saturation & HF regeneration (default: 8 = 384 kHz; use 4 for faster batch runs)")
     ap.add_argument("--bpm", type=float, default=None, help="Track BPM (auto-estimated from Drums/mix if omitted)")
@@ -2854,7 +2856,9 @@ def main():
                     help="Vocal Dance: adapt high-frequency regeneration to the original mix (experimental)")
     ap.add_argument("--fidelity", choices=FIDELITY_MODES, default="auto",
                     help="Auto uses 84 on eligible Vocal Dance sessions. Select 84 explicitly, "
-                         "73 without drum correction, or classic for manual processing.")
+                         "73 without drum correction, or classic for manual processing. "
+                         "Use rap for Rap Focus with --profile hiphop or auto. Requires "
+                         "FFmpeg and aligned 48 kHz stereo WAV stems including lead vocals and drums.")
     ap.add_argument("--room-preset", choices=ROOM_PRESETS, default="off",
                     help="Vocal Dance with aligned stems: 16%% room, 0%% varispeed, individual stems, "
                          "transient protection, section tone and source-aware treble")
