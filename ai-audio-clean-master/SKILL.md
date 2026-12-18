@@ -22,6 +22,12 @@ with the original at matched loudness and report audible limitations.
 3. **Preserve stereo coherence and dynamics.** Never apply independent-channel time-warping (causes L/R phase drift/flanging), raw early-reflection room slap, chunked crossfade seams, or brickwall loudness slamming.
 4. **Stay honest about third-party detectors.** Never claim a SubmitHub or other external AI-detector score unless the user actually tests the exported file and reports the result. Report any local metrics separately.
 
+## Rap Focus CLI beta
+
+Use `--profile hiphop --fidelity rap` only for an explicit Rap Focus request. It keeps the previous profile defaults intact. Use the complete local folder and FFmpeg, with matching 48 kHz stereo stems in whole 20 ms blocks and at least two seconds of audio. Include one lead and one drum stem. Use the same settings for audition and full export.
+
+The four groups are vocals, drums, bass and instruments. Separate vocal and drum rooms leave the bass out of the additional return, set to 14.8% of reference RMS before edge fades. The finish runs at 8× oversampling, 0% global varispeed, with stereo-linked microtiming and no final limiter. Check the vocal center, cymbals, kick and mono fold-down. Only the timing report uses the BPM estimate.
+
 ## Choose the Vocal Dance finish
 
 Use **84 by default** for Vocal Dance with compatible stems. Use **73** when requested or when the extra drum correction makes the kick less distinct. Both preserve the original frame count with 0% global varispeed and a 16% room return. They include individual stem treatment, transient protection, section tonal matching and source-aware treble. They use the same three-band blend and no final limiter. Only 84 makes the additional low-frequency adjustment during the first 25 ms of drum attacks.

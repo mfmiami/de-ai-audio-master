@@ -6,7 +6,7 @@
 
 A standalone, 100% local Python DSP tool for cleaning up common technical artifacts in AI-generated tracks (from tools like Suno or Udio) without wrecking the mix.
 
-Standard WAV mastering runs offline on CPU with NumPy, SciPy and SoundFile. Install FFmpeg for 84, 73, other numbered comparisons or MP3 export. You can use the command line, the local browser UI or the included skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex.
+Standard WAV mastering runs offline on CPU with NumPy, SciPy and SoundFile. Install FFmpeg for [Rap Focus](#rap-focus-for-hip-hop), 84, 73, other numbered comparisons or MP3 export. You can use the command line, the local browser UI or the included skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex.
 
 ## Run it standalone (no AI agent required)
 
@@ -55,7 +55,28 @@ deai-master-ui --open
 deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 73 84 --out-dir out/comparisons
 ```
 
-The local web interface at `http://127.0.0.1:8765` offers the same finish selector, playback controls for matched auditions and downloads of the master and its measurement report.
+The local web interface at `http://127.0.0.1:8765` offers Vocal Dance finish selection, playback controls for matched auditions and downloads of the master and its measurement report.
+
+### Rap Focus for hip-hop
+
+Choose **Rap Focus** (beta) with `--fidelity rap` for a rap or hip-hop mix with separate stems. The finish works with `--profile hiphop` or `--profile auto`. Selecting hip-hop alone keeps the classic settings. Automatic selection for every genre stays unchanged.
+
+Install this checkout with `python3 -m pip install .` in a virtual environment, or run `python3 -m deai_master.cli` from the repository root. The stand-alone script requires the adjacent `deai_compare` directory. The v2.10.0 release predates this beta.
+
+```bash
+deai-master --input "Song.wav" --stems-dir "Song Stems" \
+  --profile hiphop --fidelity rap --mode audition --out-dir "Rap audition"
+deai-master --input "Song.wav" --stems-dir "Song Stems" \
+  --profile hiphop --fidelity rap --mode full --out-dir "Rap export"
+```
+
+Use FFmpeg and aligned 48 kHz stereo WAVs at least two seconds long in whole 20 ms blocks. Include exactly one lead vocal and one drum stem. The mix and stems must have the same frame count. Keep the original mix outside the stem folder. The renderer checks the sum of the stems near the beginning, middle and end. You can supply a known tempo with `--bpm` for the report.
+
+Audition mode renders the whole song before cutting loudness-matched excerpts. Full mode writes a 24-bit WAV, a JSON report and listening excerpts. To process a folder, use `--input "Album"` and omit `--stems-dir`. Pair each mix with its own sibling folder, such as `Album/Song.wav` and `Album/Song Stems/`. The selected finish applies to every mix in that batch.
+
+The finish processes vocals, drums, bass and instruments in four groups. It keeps the bass out of the additional room return, balances that return at 14.8% of the original RMS before its edge fades, and protects drum attacks. It uses 8× oversampling, 0% global varispeed and the same stereo-linked microtiming as the two standard presets. It keeps the original duration. Listen for a wider top end and compare the vocal in mono before choosing a take.
+
+Leave room presets off, both cleanup stages on and the default seed in place. The renderer stops if it detects clipping, a true peak above −1 dBTP or a loudness difference over 0.05 LU from the original. It uses no final limiter. Processing is local. The preset does not predict detector scores or establish the origin of a recording.
 
 ### Choose a Vocal Dance finish
 
@@ -269,6 +290,7 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 ├── tests/
 │   ├── test_fidelity.py               # Three-band blend, fades and drum correction
 │   ├── test_fidelity_defaults.py      # Default routing, full master and audition parity
+│   ├── test_rap.py                    # Rap Focus routing, alignment, stem separation and CLI
 │   ├── test_comparison_io.py          # Stem selection and failed exports
 │   ├── test_v290_experiments.py       # Comparison timing, metering and 24-bit output
 │   ├── test_individual_stems.py       # Instrument roles, attack protection and return levels

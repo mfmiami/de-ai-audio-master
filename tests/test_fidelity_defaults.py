@@ -54,7 +54,7 @@ class FidelitySelectionTests(unittest.TestCase):
 
     def test_cli_and_batch_forward_the_finish(self):
         for source in (self.mix, self.root):
-            for option in ("auto", "84", "73", "classic"):
+            for option in ("auto", "84", "73", "classic", "rap"):
                 args = ["master", "--input", str(source), "--out-dir", str(self.out)]
                 if option != "auto":
                     args += ["--fidelity", option]

@@ -1,4 +1,4 @@
-"""Use the checked Vocal Dance renders for mastering and full-context auditions."""
+"""Shared entry point for full-context auditions and checked stem renders."""
 from contextlib import ExitStack
 import json
 from pathlib import Path
@@ -12,9 +12,11 @@ from .common import SR, amp, meter, printed
 from .render import DEFAULT_VERSION, MAX_LOUDNESS_ERROR, Session, Stems, UnsupportedLayout
 
 
-def _check_setup(source, stems, profile, varispeed, room, oversample, skip, python_lufs, seed):
-    if profile not in ("auto", "vocal-dance"):
-        return "select the Vocal Dance profile or Auto"
+def _check_setup(source, stems, profile, varispeed, room, oversample, skip, python_lufs, seed,
+                 *, required_profile="vocal-dance"):
+    if profile not in ("auto", required_profile):
+        name = "Hip-Hop" if required_profile == "hiphop" else "Vocal Dance"
+        return f"select the {name} profile or Auto"
     if not stems or not Path(stems).is_dir():
         return "supply aligned WAV stems"
     if room != "off" or skip:
@@ -36,6 +38,13 @@ def try_master(source, output, stems, *, fidelity, profile, varispeed_pct, room_
                oversample, skip_stem, skip_mix, python_lufs, seed, bpm, mode, ranges,
                also_float32, also_mp3, started):
     """Only auto selection may fall back, and only before any processing starts."""
+    if fidelity == "rap":
+        # Deliberately opt-in. Auto and the existing numbered finishes never load this module.
+        from . import rap
+        return rap.master(source, output, stems, profile=profile, varispeed=varispeed_pct,
+                          room=room_preset, oversample=oversample, skip=skip_stem or skip_mix,
+                          python_lufs=python_lufs, seed=seed, bpm=bpm, mode=mode, ranges=ranges,
+                          also_float32=also_float32, also_mp3=also_mp3, started=started)
     automatic = fidelity == "auto"
     version = DEFAULT_VERSION if automatic else int(fidelity)
     problem = _check_setup(source, stems, profile, varispeed_pct, room_preset, oversample,
