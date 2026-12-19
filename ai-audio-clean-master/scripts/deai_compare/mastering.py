@@ -36,15 +36,47 @@ def _check_setup(source, stems, profile, varispeed, room, oversample, skip, pyth
 
 def try_master(source, output, stems, *, fidelity, profile, varispeed_pct, room_preset,
                oversample, skip_stem, skip_mix, python_lufs, seed, bpm, mode, ranges,
-               also_float32, also_mp3, started):
+               also_float32, also_mp3, started, detail="off"):
     """Only auto selection may fall back, and only before any processing starts."""
+    manual_tempo = bpm is not None
+    recommendation = None
+    if fidelity == "smart":
+        if profile != "auto":
+            raise ValueError("Use the auto profile for smart preset selection")
+        problem = _check_setup(source, stems, profile, varispeed_pct, room_preset, oversample,
+                               skip_stem or skip_mix, python_lufs, seed)
+        if problem:
+            raise ValueError(f"Smart preset: {problem}")
+        from .smart import recommend
+        recommendation = recommend(source, stems)
+        fidelity = {101: "rap", 84: "84", 73: "73"}[recommendation["version"]]
+        print(f"Suggested {recommendation['preset']}. {recommendation['reason']}")
+        if bpm is None:
+            bpm = recommendation["bpm"]
+    elif fidelity in ("84", "73", "rap") and bpm is None and stems and Path(stems).is_dir():
+        if sf.info(source).frames >= 12 * SR:
+            from .smart import recommend
+            recommendation = recommend(source, stems)
+            bpm = recommendation["bpm"]
+    if recommendation:
+        if manual_tempo:
+            print(f"Manual tempo {bpm:g} BPM. Estimate {recommendation['bpm']:g} BPM.")
+        else:
+            print(f"Tempo {bpm:g} BPM. {recommendation['tempo_note']}")
+    from . import detail_choice
+    selected = 101 if fidelity == "rap" else DEFAULT_VERSION if fidelity == "auto" else int(fidelity)
+    if detail != "off" and not recommendation:
+        from .smart import recommend
+        recommendation = recommend(source, stems)
+    choice = detail_choice.resolve(detail, selected, (recommendation or {}).get("detail", {}))
     if fidelity == "rap":
-        # Deliberately opt-in. Auto and the existing numbered finishes never load this module.
+        # Only explicit Rap Focus or smart selection can render this finish.
         from . import rap
         return rap.master(source, output, stems, profile=profile, varispeed=varispeed_pct,
                           room=room_preset, oversample=oversample, skip=skip_stem or skip_mix,
                           python_lufs=python_lufs, seed=seed, bpm=bpm, mode=mode, ranges=ranges,
-                          also_float32=also_float32, also_mp3=also_mp3, started=started)
+                          also_float32=also_float32, also_mp3=also_mp3, started=started,
+                          recommendation=recommendation, detail=choice if detail != "off" else None)
     automatic = fidelity == "auto"
     version = DEFAULT_VERSION if automatic else int(fidelity)
     problem = _check_setup(source, stems, profile, varispeed_pct, room_preset, oversample,
@@ -55,7 +87,7 @@ def try_master(source, output, stems, *, fidelity, profile, varispeed_pct, room_
         except UnsupportedLayout as exc:
             problem = str(exc)
     if problem:
-        if not automatic:
+        if not automatic or detail != "off":
             raise ValueError(f"Vocal Dance {version}: {problem}")
         print(f"Using Classic. Vocal Dance {version}: {problem}")
         return None
@@ -68,13 +100,24 @@ def try_master(source, output, stems, *, fidelity, profile, varispeed_pct, room_
     if mode not in ("audition", "full"):
         raise ValueError("Use audition or full mode")
     session = Session(source, stems, bpm)
+    session.recommendation = recommendation
+    if detail != "off":
+        session.detail = choice
     label = f"{Path(source).stem}-Vocal-Dance-{version}"
+    if choice["mode"] != "off":
+        label += "-" + choice["name"].replace(" ", "-")
+    if detail != "off":
+        print(f"High Frequency Detail {choice['name']}. {choice['reason']}")
     print(f"Vocal Dance {version}, {session.bpm:g} BPM, 16% room, 0% global varispeed. "
           "Rendering the full song to preserve section and drum timing.")
     if mode == "full":
         result = _full(session, version, output, label, also_float32, also_mp3)
     else:
         result = _audition(session, version, output, label, ranges)
+    if recommendation:
+        result["recommendation"] = recommendation
+    if detail != "off":
+        result["detail"] = choice
     result.update(mode=mode, profile="vocal-dance", fidelity=str(version), bpm=session.bpm,
                   varispeed_pct=0., no_limiter=True, oversample=8, room_preset="off",
                   room_rms_ratio=.16, individual_stems=True, transient_protection=True,

@@ -1,6 +1,8 @@
 # De-AI Audio Master
 
-**New in v2.11.0** — [Rap Focus](#rap-focus-for-hip-hop) gives rap and hip-hop vocals and drums separate room sounds, protects drum attacks and keeps the bass out of the added ambience. Choose it with `--profile hiphop --fidelity rap` in the CLI or request Rap Focus in the installed skill.
+**v2.12.0** adds [High Frequency Detail](#high-frequency-detail) and [preset and tempo recommendations](#smart-recommendations-in-v2120). High Frequency Detail defaults to **Off**. Choose Adaptive to apply the recommendation.
+
+**v2.11.0** — [Rap Focus](#rap-focus-for-hip-hop) gives rap and hip-hop vocals and drums separate room sounds, protects drum attacks and keeps the bass out of the added ambience. Choose it with `--profile hiphop --fidelity rap` in the CLI or request Rap Focus in the installed skill.
 
 Existing defaults are unchanged. [Vocal Dance 84](ai-audio-clean-master/COMPARISONS.md) remains the default for compatible Vocal Dance sessions. Choose **73** for the same blend without the extra drum adjustment.
 
@@ -59,6 +61,46 @@ deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versio
 
 The local web interface at `http://127.0.0.1:8765` offers Vocal Dance finish selection, playback controls for matched auditions and downloads of the master and its measurement report.
 
+## High Frequency Detail
+
+This optional finish follows the existing Drum Match preset. **Off** preserves its original sound. **Adaptive** chooses between Off, Natural Highs and Vocal Air. It looks at the prominence of the lead in active passages, vocal and drum attacks per minute, the existing treble level and how quickly the top end falls away. These are listening suggestions. They do not predict a detector rating.
+
+| Option | When to try it |
+|---|---|
+| Off | The top end already sounds clear or you want the previous sound. |
+| Adaptive | Start here for a recommendation based on the recording. |
+| Natural Highs | Dense drums and instruments lose definition in the top octave. It includes percussion harmonics and eases persistent high resonances. |
+| Vocal Air | The lead alternates with instrumental passages. It reduces the return as the lead comes forward to protect consonants. |
+
+Both detail finishes blend the dry mix across sections, match drum decay to the interval before the next hit, and generate overtones from the music itself. They protect consonants and drum peaks, check mid and side power, and reduce the harmonic contribution if level or balance moves too far. The reported strength is the share of the optional harmonic treatment after those checks. It excludes the adaptive drum and room work. Natural Highs evaluates two room mixes and usually takes longer.
+
+Drum Match keeps a 16% wet-to-direct RMS ratio at summing, zero global varispeed, the original frame count and 48 kHz stereo 24-bit WAV output. Local timing changes remain stereo-linked. No new limiter is applied. Clean Blend and Rap Focus retain their own settings. Compare a chorus, a sparse verse and the drum tails at equal playback level.
+
+Use the full distribution with its companion modules and FFmpeg. The default is `--detail off`. For a manual override, use `--fidelity 84 --detail natural-highs` or `--fidelity 84 --detail vocal-air`. A request for extra detail requires aligned stereo stems, one lead and one drum stem and the stock Drum Match processing settings. Explicit incompatible choices stop with a message. Adaptive can leave detail off. The independent classic workflow remains available with detail off.
+
+```sh
+deai-master --input "mix.wav" --stems-dir "mix Stems" --recommend-only
+deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity smart --detail adaptive --mode audition --out-dir "Listening"
+deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity smart --detail adaptive --mode full --out-dir "Exports"
+```
+
+The recommendation explains the choice. The full report records the requested and applied setting, the final strength and any automatic reduction. A nonzero detail setting with the default auto profile enables smart preset selection. Setting an explicit tempo overrides the estimate.
+
+## Smart recommendations in v2.12.0
+
+Run the analysis first to see a suggested preset, the reason for it, an estimated tempo and any competing count. This reads the WAVs locally and writes no audio.
+
+```sh
+deai-master --input "mix.wav" --stems-dir "mix Stems" --recommend-only
+deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity smart --mode full --out-dir "Smart export"
+```
+
+Use the default auto profile with `--fidelity smart`. The existing `--fidelity auto` retains its previous behavior. Explicit `--fidelity 84`, `--fidelity 73` and `--fidelity rap` keep the chosen preset. Pass a known tempo with `--bpm 120` to override the estimate. Tempo sets effects timing for Drum Match and Clean Blend. Rap Focus records tempo for reference. All three use 0% global varispeed.
+
+Smart checks alignment in both channels near the beginning, middle and end. Use matched stereo 48 kHz WAVs, a separate mix, one lead vocal, one drum stem and any additional parts. Use whole 20 ms blocks and at least two seconds of audio. Only a single extra silent frame at the end of a stem is accepted. Keep FFmpeg installed for full exports.
+
+The suggestion uses drum and vocal attacks and relative bass and drum levels. It favors Clean Blend for sparse drums, Rap Focus for bass-led beats with frequent vocal attacks, and Drum Match for active drums. A short excerpt under 12 seconds defaults to Drum Match. Review the suggestion by ear. For tempo, the analysis compares the kick estimate to higher drum frequencies, the mix and a supporting instrument when available. Half-time counts, weak pulses and variable tempos may require a manual BPM. No external service or detector participates in the recommendation.
+
 ### Rap Focus for hip-hop
 
 Choose **Rap Focus** with `--fidelity rap` for a rap or hip-hop mix with separate stems. The finish works with `--profile hiphop` or `--profile auto`. Selecting hip-hop alone keeps the classic settings. Automatic selection for every genre stays unchanged.
@@ -72,7 +114,7 @@ deai-master --input "Song.wav" --stems-dir "Song Stems" \
   --profile hiphop --fidelity rap --mode full --out-dir "Rap export"
 ```
 
-Use FFmpeg and aligned 48 kHz stereo WAVs at least two seconds long in whole 20 ms blocks. Include exactly one lead vocal and one drum stem. The mix and stems must have the same frame count. Keep the original mix outside the stem folder. The renderer checks the sum of the stems near the beginning, middle and end. You can supply a known tempo with `--bpm` for the report.
+Use FFmpeg and aligned 48 kHz stereo WAVs at least two seconds long in whole 20 ms blocks. Include exactly one lead vocal and one drum stem. A stem may end with one extra silent frame. Keep the original mix outside the stem folder. The renderer checks the sum of the stems near the beginning, middle and end. You can supply a known tempo with `--bpm` for the report.
 
 Audition mode renders the whole song before cutting loudness-matched excerpts. Full mode writes a 24-bit WAV, a JSON report and listening excerpts. To process a folder, use `--input "Album"` and omit `--stems-dir`. Pair each mix with its own sibling folder, such as `Album/Song.wav` and `Album/Song Stems/`. The selected finish applies to every mix in that batch.
 
@@ -85,13 +127,15 @@ Leave room presets off, both cleanup stages on and the default seed in place. Th
 | Choice | When to use it |
 | --- | --- |
 | `--fidelity auto` (default) | Use 84 for eligible Vocal Dance mixes. Other profiles, manual settings and unsupported formats keep their classic processing. |
+| `--detail` | Defaults to `off`. Choose `adaptive` to follow the recommendation, or `natural-highs` or `vocal-air` for a manual Drum Match treatment. |
+| `--fidelity smart` | Follow the local stem analysis and render at the suggested or manually supplied BPM. |
 | `--fidelity 84` | Restore drum weight by adjusting the band below 705 Hz by up to 0.92 dB around hits. |
 | `--fidelity 73` | Use the same three-band blend when you prefer the kick without the extra correction. |
 | `--fidelity classic` | Keep the previous processing controls and profile speeds. |
 
 Both 84 and 73 use individual stems, transient protection, section tonal matching, source-aware treble, a 16% room return and 0% global varispeed. The frame count is unchanged. The small stereo-linked timing movements remain. The output has no final limiter. The renderer stops on clipping, a true peak above −1 dBTP or a loudness difference over 0.05 LU from the original.
 
-Use aligned **48 kHz stereo WAVs**, at least two seconds long with identical frame counts divisible by 960 (20 ms). Put the mix outside the stem folder. Include one lead vocal and one drum stem. Check musical alignment and use the actual tempo. The main command estimates BPM if omitted.
+Use aligned **48 kHz stereo WAVs**, at least two seconds long with matching frame counts divisible by 960 (20 ms). One extra silent frame at the end of a stem is allowed. Put the mix outside the stem folder. Include one lead vocal and one drum stem. Check musical alignment and use the actual tempo. The main command estimates BPM if omitted.
 
 ```bash
 # Audition the default on a compatible Vocal Dance mix
