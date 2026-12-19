@@ -92,13 +92,17 @@ class Session:
         if not np.isfinite(self.x).all():
             raise ValueError("Non-finite source audio")
         self.stem = Stems(stems_dir, n, self.source)
+        self._setup(bpm, backbeat_start)
+
+    def _setup(self, bpm, backbeat_start=0.):
+        """Initialize the render timeline after loading a full mix or a preview."""
         if bpm is None:
             bpm = dsp.estimate_bpm(self.x, SR, self.stem("drums"))
         if not 30 <= bpm <= 240 or not np.isfinite(backbeat_start) or backbeat_start < 0:
             raise ValueError("Use a tempo of 30–240 BPM and a nonnegative backbeat start")
         self.bpm = float(bpm)  # Keep JSON identical for 128 from the UI and 128.0 from argparse.
         self.backbeat_start = backbeat_start
-        self.pos = positions(n)
+        self.pos = positions(len(self.x))
         self.original = meter(self.x)
         self.target = self.original["lufs"]
         self.stem_details = []
@@ -255,7 +259,13 @@ class Session:
         if any(p.exists() or p.is_symlink() for p in (wav, report)):
             raise FileExistsError(f"An output for {k:02d} already exists")
         y, pos, stats = self.checked_render(k)
-        stats.update(metrics.measure(self.x, y, self.stem("drums"), self.stem("lead"), pos))
+        # Read each stem once for the full report and the listening dashboard.
+        stems = {role: self.stem(role) for role in ("drums", "lead")}
+        stats.update(metrics.measure(self.x, y, stems["drums"], stems["lead"], pos))
+        if k in (73, 84, 101):
+            from . import quality
+            stats["quality"] = quality.analyze(self.x, y, stems.__getitem__, pos)
+        del stems
         # The decoded array already has 24-bit dither. Do not add it a second time.
         data = io.BytesIO()
         sf.write(data, y, SR, format="WAV", subtype="PCM_24")

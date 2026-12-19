@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.12.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+DeAI Audio (v2.13.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -2481,6 +2481,10 @@ def process_track(
     room_preset="off",
     fidelity="auto",
     detail="off",
+    preview_seconds=None,
+    preview_start=None,
+    compare_with=None,
+    dashboard=False,
 ):
     """Core standalone processing entry point usable from CLI, batch mode, or local web UI."""
     os.makedirs(out_dir, exist_ok=True)
@@ -2495,6 +2499,26 @@ def process_track(
               or skip_stem_reamp or skip_mix_cleanup)
     if detail not in ("off", "adaptive", "vocal-air", "natural-highs"):
         raise ValueError("Unknown high frequency detail mode")
+    if mode != "preview" and (preview_start is not None or preview_seconds is not None):
+        raise ValueError("--preview-start and --preview-seconds require --mode preview")
+    if mode == "preview" or compare_with is not None or dashboard:
+        if mode not in ("preview", "full"):
+            raise ValueError("Use --mode preview or --mode full for a listening dashboard")
+        if (manual or fidelity == "classic" or target_stem != "auto"
+                or audition_ranges not in ("auto", None)):
+            raise ValueError("Use a stock stem preset. For manual controls or audition ranges, use the original audition workflow.")
+        if mode == "preview" and (also_float32 or also_mp3):
+            raise ValueError("MP3 and float copies require --mode full")
+        runner = _fidelity_runner()
+        if runner is None:
+            raise ValueError("Install the complete package or skill folder for Smart Preview and comparisons")
+        from importlib import import_module
+        return import_module(".listening", runner.__package__).run(
+            input_path, out_dir, stems_dir, mode=mode, fidelity=fidelity, profile=profile,
+            detail=detail, bpm=bpm, compare_with=compare_with, seconds=preview_seconds,
+            start=preview_start, varispeed=varispeed_pct, oversample=oversample,
+            python_lufs=force_python_lufs, seed=seed, also_float32=also_float32,
+            also_mp3=also_mp3)
     if detail != "off":
         if fidelity == "classic" or manual or not stems_dir:
             raise ValueError("Detail requires aligned stems and a compatible fidelity preset.")
@@ -2838,9 +2862,9 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.12.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="DeAI Audio (v2.13.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.12.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.13.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
     ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",
@@ -2858,7 +2882,19 @@ def main():
     ap.add_argument("--bpm", type=float, default=None, help="Track BPM (auto-estimated from Drums/mix if omitted)")
     ap.add_argument("--audition-ranges", default="auto", help="'auto' (default) or comma-separated start-end seconds, e.g. 5-19,105-119")
     ap.add_argument("--out-dir", default="./deai_out", help="Output directory (default: ./deai_out)")
-    ap.add_argument("--mode", choices=["audition", "full"], default="audition", help="audition (default) or full")
+    ap.add_argument("--mode", choices=["audition", "preview", "full"],
+                    help="audition (default, full context), preview (short passage) or full")
+    ap.add_argument("--preview-seconds", type=int, choices=(20, 24, 30),
+                    help="Smart Preview length in seconds (default: 24)")
+    ap.add_argument("--preview-start", type=float, metavar="SECONDS",
+                    help="Start Smart Preview here instead of choosing a passage automatically")
+    ap.add_argument("--compare-with", choices=("84", "73", "rap", "adaptive", "natural-highs", "vocal-air"),
+                    help="Add take B to a preview or full render. Detail options select Drum Match. "
+                         "Defaults to preview when --mode is omitted.")
+    ap.add_argument("--dashboard", action="store_true",
+                    help="Write an offline listening page (included for previews and pairs). "
+                         "Listening sessions use smart selection for Auto, 84 for Vocal Dance and "
+                         "Rap Focus for Hip-Hop. Use --mode full to export the whole song.")
     ap.add_argument("--skip-stem-reamp", action="store_true", help="Ablation flag: skip stem re-amp pass")
     ap.add_argument("--skip-mix-cleanup", action="store_true", help="Ablation flag: skip full-mix cleanup pass")
     ap.add_argument("--section-tonal-matching", action="store_true",
@@ -2885,6 +2921,14 @@ def main():
     ap.add_argument("--python-lufs", action="store_true", help="Use built-in pure-Python BS.1770-4 loudness instead of ffmpeg")
     ap.add_argument("--seed", type=int, default=2026, help="Random seed")
     args = ap.parse_args()
+    preview_options = args.preview_seconds is not None or args.preview_start is not None
+    args.mode = args.mode or ("preview" if preview_options or args.compare_with or args.dashboard else "audition")
+    if args.recommend_only and (args.mode == "preview" or args.compare_with or args.dashboard or preview_options):
+        ap.error("--recommend-only cannot render a preview or comparison")
+    if preview_options and args.mode != "preview":
+        ap.error("Preview timing options require --mode preview")
+    if (args.compare_with or args.dashboard) and args.mode == "audition":
+        ap.error("Use --mode full or --mode preview for a listening dashboard")
     if args.recommend_only:
         if os.path.isdir(args.input):
             ap.error("--recommend-only expects a single WAV and its stems.")
@@ -2894,21 +2938,13 @@ def main():
         try:
             from importlib import import_module
             suggestion = import_module(".smart", runner.__package__).recommend(args.input, args.stems_dir)
-        except (ValueError, OSError, RuntimeError) as exc:
+        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
             ap.error(str(exc))
         print(json.dumps(suggestion, indent=2, allow_nan=False))
         return
 
-    if os.path.isdir(args.input):
-        wavs = sorted(glob.glob(os.path.join(args.input, "*.wav")))
-        if not wavs:
-            raise FileNotFoundError(f"No .wav files found in folder: {args.input}")
-        print(f"Batch mode: found {len(wavs)} WAV file(s) in {args.input}")
-        for idx, wav_path in enumerate(wavs, 1):
-            name = os.path.splitext(os.path.basename(wav_path))[0]
-            stems_dir = args.stems_dir or find_matching_stems_dir(wav_path)
-            track_out = os.path.join(args.out_dir, name)
-            print(f"\n=== [{idx}/{len(wavs)}] {os.path.basename(wav_path)} (stems: {stems_dir or 'none'}) ===")
+    def run_one(wav_path, track_out, stems_dir):
+        try:
             process_track(
                 input_path=wav_path,
                 out_dir=track_out,
@@ -2929,37 +2965,30 @@ def main():
                 transient_protection=args.transient_protection,
                 room_preset=args.room_preset,
                 fidelity=args.fidelity, detail=args.detail,
+                preview_seconds=args.preview_seconds, preview_start=args.preview_start,
+                compare_with=args.compare_with, dashboard=args.dashboard,
                 also_float32=args.also_float32,
                 also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
                 seed=args.seed,
             )
+        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            ap.error(str(exc))
+
+    if os.path.isdir(args.input):
+        wavs = sorted(glob.glob(os.path.join(args.input, "*.wav")))
+        if not wavs:
+            raise FileNotFoundError(f"No .wav files found in folder: {args.input}")
+        print(f"Batch mode: found {len(wavs)} WAV file(s) in {args.input}")
+        for idx, wav_path in enumerate(wavs, 1):
+            name = os.path.splitext(os.path.basename(wav_path))[0]
+            stems_dir = args.stems_dir or find_matching_stems_dir(wav_path)
+            track_out = os.path.join(args.out_dir, name)
+            print(f"\n=== [{idx}/{len(wavs)}] {os.path.basename(wav_path)} (stems: {stems_dir or 'none'}) ===")
+            run_one(wav_path, track_out, stems_dir)
     else:
-        process_track(
-            input_path=args.input,
-            out_dir=args.out_dir,
-            stems_dir=args.stems_dir,
-            target_stem=args.target_stem,
-            profile=args.profile,
-            varispeed_pct=args.varispeed_pct,
-            oversample=args.oversample,
-            bpm=args.bpm,
-            audition_ranges=args.audition_ranges,
-            mode=args.mode,
-            skip_stem_reamp=args.skip_stem_reamp,
-            skip_mix_cleanup=args.skip_mix_cleanup,
-            no_limiter=args.no_limiter,
-            section_tonal_matching=args.section_tonal_matching,
-            source_aware_treble=args.source_aware_treble,
-            individual_stems=args.individual_stems,
-            transient_protection=args.transient_protection,
-            room_preset=args.room_preset,
-            fidelity=args.fidelity, detail=args.detail,
-            also_float32=args.also_float32,
-            also_mp3=args.mp3,
-            force_python_lufs=args.python_lufs,
-            seed=args.seed,
-        )
+        run_one(args.input, args.out_dir, args.stems_dir)
+
 
 
 if __name__ == "__main__":

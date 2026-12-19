@@ -2,14 +2,14 @@
 name: ai-audio-clean-master
 description: >-
   Clean and master local WAV mixes and aligned stems. Use for audio cleanup,
-  loudness-matched auditions, tonal matching, transient protection, Rap Focus
+  Smart Preview, A/B listening, waveform highlights, quality reports, Rap Focus
   for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.12.0"
-  short-description: Local stem processing, stereo cleanup and 24-bit mastering
+  version: "2.13.0"
+  short-description: Smart Preview, local A/B comparisons and 24-bit audio cleanup
 ---
 
-# De-AI Audio Master (`ai-audio-clean-master`)
+# DeAI Audio (`ai-audio-clean-master`)
 
 Preserve the source mix, stereo image and dynamics. Compare the processed audio
 with the original at matched loudness and report audible limitations.
@@ -20,6 +20,22 @@ with the original at matched loudness and report audible limitations.
 2. **Never use watery spectral resynthesis or cheap MIDI swaps.** Do not use General MIDI / FluidSynth presets, STFT sinusoidal peak-tracking (`SMS`), broadband random-phase resynthesis, or STFT octave bin-copying above the HF cliff, because these create watery "MP3 birdie" or metallic artifacts on exposed sections.
 3. **Preserve stereo coherence and dynamics.** Never apply independent-channel time-warping (causes L/R phase drift/flanging), raw early-reflection room slap, chunked crossfade seams, or brickwall loudness slamming.
 4. **Stay honest about third-party detectors.** Never claim a SubmitHub or other external AI-detector score unless the user actually tests the exported file and reports the result. Report any local metrics separately.
+
+## Smart Preview and listening sessions
+
+Use the complete installed script with FFmpeg and a stereo 48 kHz mix plus aligned stems. For a quick comparison use the following command from the skill folder.
+
+```sh
+python3 ./scripts/clean_analog_master.py --input "Song.wav" --stems-dir "Song Stems" \
+  --mode preview --fidelity 84 --compare-with 73 --out-dir "Listening"
+```
+
+- Choose 20, 24 (default) or 30 seconds with `--preview-seconds`. Use `--preview-start` in seconds for a requested passage. Otherwise the selection follows mix, vocal and drum activity. Check source alignment and the suggested BPM first. A preview uses short context and can differ from the full song.
+- Listening sessions use smart selection if both profile and fidelity are Auto. With Auto fidelity, the Vocal Dance profile uses 84 and the Hip-Hop profile uses Rap Focus. Omitting the mode with a listening option makes a preview.
+- For A choose `--fidelity 84` (Drum Match), `73` (Clean Blend), `rap` (Rap Focus) or `smart`. For B use `--compare-with 84`, `73`, `rap`, `adaptive`, `natural-highs` or `vocal-air`. The last three apply to Drum Match. Keep detail off unless requested. If the choices resolve identically, explain why and select a distinct requested alternative.
+- Use `--mode full` explicitly for final outputs. Keep both settings for a requested pair or promote the preferred take to A. For example, if B was Vocal Air, render with `--fidelity 84 --detail vocal-air --mode full --dashboard`. Keep the same tempo and stems. A single full render needs `--dashboard` to include the player. Classic profiles use the existing audition or full modes.
+- Return the exact paths to `Listen.html`, `session.json` and the selected WAVs. Keep the listening folder together locally. It contains a copy of the reference passage or song. Listen to the highlighted changes in drum impact, vocal detail, tonal balance and stereo width. Switch with 1/2/3 or X and toggle the loop with L.
+- Report the actual source range. Add `start_frame / sample_rate` to each relative marker time in `takes[].metrics.quality.highlights`. The dashboard reports absolute changes at the 90th percentile. Highlight values are signed. Interpret them as listening cues. Check the full export before drawing conclusions.
 
 ## Smart recommendations and High Frequency Detail
 
