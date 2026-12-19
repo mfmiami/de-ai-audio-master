@@ -63,7 +63,7 @@ Full render after listening:
 
 ## 6. Use Rap Focus
 
-With v2.12.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts in whole 20 ms blocks. Include one lead vocal stem and one drum stem.
+With v2.13.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts in whole 20 ms blocks. Include one lead vocal stem and one drum stem.
 
 > Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
 
@@ -86,3 +86,11 @@ See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem req
 ## Smart recommendations and optional detail
 
 Ask for a preset and tempo recommendation with your mix and aligned stems. The analysis uses `--recommend-only` and writes no audio. High Frequency Detail defaults to Off even with `--fidelity smart`. To follow both suggestions, ask for Smart with Adaptive High Frequency Detail. For a specific Drum Match treatment, choose Natural Highs or Vocal Air. Use the same setting for the audition and final export.
+
+## Smart Preview and local comparisons
+
+> Use `$ai-audio-clean-master` to compare Drum Match and Clean Blend on a 24-second Smart Preview. Give me the listening page, WAVs and source timestamps for the highlighted changes. Keep all files local.
+
+> Render my preferred Clean Blend take in full at the same BPM, include the quality dashboard and preserve the preview.
+
+The main script accepts `--mode preview --fidelity 84 --compare-with 73` and `--mode full --fidelity 73 --dashboard` for these requests. Each run gets a separate folder. Keep `Listen.html`, `session.json` and the original and processed WAV files together. A preview is approximate. Verify the full song before delivery.

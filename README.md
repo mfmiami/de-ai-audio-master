@@ -8,11 +8,13 @@ DeAI Audio uses your stems to smooth harsh highs and bring out detail in AI-gene
 
 All audio processing runs in your browser. Your mix and stems stay on your device.
 
-Select **Load demo** to try the app without your own files. For your own song, choose a 48 kHz stereo WAV mix and its aligned stems, including one lead vocal and one drum stem. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Compare the result with the original, then export a 24-bit WAV.
+Select **Load demo** to try the app without your own files. For your own song, choose a 48 kHz stereo WAV mix and its aligned stems, including one lead vocal and one drum stem. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Use Smart Preview to try a passage, compare two presets against the original, then export a full 24-bit WAV.
 
 ## What's new
 
-**v2.12.0** adds [High Frequency Detail](#high-frequency-detail) and [preset and tempo recommendations](#smart-recommendations-in-v2120). High Frequency Detail defaults to **Off**. Choose Adaptive to apply the recommendation.
+**[v2.13.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.13.0)** brings [Smart Preview and A/B listening](#smart-preview-and-ab-listening) to the CLI. Try a short passage or compare two full renders. Open the offline listening page to switch takes at the same point, loop highlighted changes and read the quality dashboard. Each run keeps its own files.
+
+[High Frequency Detail](#high-frequency-detail) defaults to **Off**. Choose Adaptive to follow the [recommendation](#smart-recommendations).
 
 **v2.11.0** introduced [Rap Focus](#rap-focus-for-hip-hop) for hip-hop mixes. It gives vocals and drums separate room sounds, protects drum attacks and keeps the bass out of the added ambience. Choose it with `--profile hiphop --fidelity rap` in the CLI or request Rap Focus in the installed skill.
 
@@ -71,6 +73,53 @@ deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versio
 
 The local web interface at `http://127.0.0.1:8765` offers Vocal Dance finish selection, playback controls for matched auditions and downloads of the master and its measurement report.
 
+## Smart Preview and A/B listening
+
+Install the CLI or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip) and install FFmpeg. Use a stereo 48 kHz WAV and its aligned stereo stems, including one lead vocal and one drum stem. Put the original mix outside the stem folder. These examples use the same inputs and keep the original pitch and duration.
+
+```sh
+# Try the suggested 24-second passage with Drum Match and Clean Blend.
+deai-master --input "mix.wav" --stems-dir "mix Stems" \
+  --mode preview --fidelity 84 --compare-with 73 --out-dir "Listening"
+
+# Hear Rap Focus against Drum Match with Adaptive detail from 1:10.
+deai-master --input "mix.wav" --stems-dir "mix Stems" \
+  --mode preview --preview-start 70 --preview-seconds 20 \
+  --fidelity rap --compare-with adaptive --out-dir "Listening"
+
+# Render both full songs with the first pair of settings.
+deai-master --input "mix.wav" --stems-dir "mix Stems" \
+  --mode full --fidelity 84 --compare-with 73 --out-dir "Listening"
+```
+
+Open **Listen.html** in the folder printed by the command. Keep the WAVs beside it. Use **1** for Original, **2** for A, **3** for B and **X** to switch between takes. Click a colored marker or a labeled change to hear a six-second loop. Press **L** to release it. The page works locally with relative audio files. Its folder also contains your reference audio, so consider which files you want to share.
+
+| Setting | What it does |
+| --- | --- |
+| `--mode preview` | Checks full-song alignment and tempo, then processes the selected passage with up to three seconds of context on each side. The extra context is removed before export. |
+| `--preview-seconds 20`, `24` or `30` | Sets the preview length. The default is 24 seconds. Shorter songs use their entire duration. |
+| `--preview-start 70` | Sets the start in seconds, rounded to a 20 ms boundary and kept within the track. Omit it to choose a passage using mix, lead and drum activity. |
+| `--fidelity` and `--detail` | Choose take A. With both profile and fidelity on Auto, listening sessions apply the smart preset recommendation. Set `--bpm` to supply a known tempo. |
+| `--compare-with` | Choose B from `84`, `73`, `rap`, `adaptive`, `natural-highs` or `vocal-air`. Detail names use Drum Match. A pair that resolves to the same sound stops before rendering. |
+| `--mode full --dashboard` | Include the listening page with a single full render. Previews and pairs include it automatically. |
+
+**Preset selection** · A preview, comparison or dashboard uses the stem presets. With automatic fidelity, an explicit Vocal Dance profile picks 84 and an explicit Hip-Hop profile picks Rap Focus. Use `--fidelity 84`, `73`, `rap` or `smart` to make your choice explicit.
+
+Omitting the mode with any listening option starts a preview. Existing commands without these options still default to `--mode audition`, which renders the full song before extracting listening pairs. Classic profiles and manual processing flags keep that original workflow. High Frequency Detail stays Off unless selected.
+
+**Before exporting**, check the full song with the chosen settings. The short preview can sound slightly different because timing and dynamics depend on material outside the selection. Preview WAVs are labeled separately. A new numbered folder preserves earlier takes on repeat runs. The listening page includes a reference copy and 24-bit processed WAVs, so allow space for up to three audio files plus any optional outputs.
+
+### Reading the dashboard
+
+The dashboard compares each take with the original. The table shows the 90th percentile of absolute changes. A marker identifies the largest signed change of at least 0.05 dB in its category. A dash means too little signal was available. Use these numbers to find passages to review by ear.
+
+- **Drum impact** measures full-mix level during the first 25 ms of drum hits.
+- **Vocal detail** measures full-mix energy at 4–10 kHz during the first 25 ms of lead entries. Other instruments can contribute.
+- **Tonal balance** compares 4–16 kHz energy with 40 Hz–4 kHz energy.
+- **Stereo width** compares the side and mid energy of the stereo signal.
+
+The listening folder includes `session.json` with settings, timing, hashes and measurements. Highlight times are in seconds relative to each WAV. Add `start_frame / sample_rate` for the source timestamp. The page also compares each take’s loudness with the reference. Standard full renders of Drum Match, Clean Blend and Rap Focus also include `metrics.quality` in their JSON reports. The measurements describe signal changes and do not predict detector ratings.
+
 ## High Frequency Detail
 
 This optional finish follows the existing Drum Match preset. **Off** preserves its original sound. **Adaptive** chooses between Off, Natural Highs and Vocal Air. It looks at the prominence of the lead in active passages, vocal and drum attacks per minute, the existing treble level and how quickly the top end falls away. These are listening suggestions. They do not predict a detector rating.
@@ -96,7 +145,7 @@ deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity smart --detail 
 
 The recommendation explains the choice. The full report records the requested and applied setting, the final strength and any automatic reduction. A nonzero detail setting with the default auto profile enables smart preset selection. Setting an explicit tempo overrides the estimate.
 
-## Smart recommendations in v2.12.0
+## Smart recommendations
 
 Run the analysis first to see a suggested preset, the reason for it, an estimated tempo and any competing count. This reads the WAVs locally and writes no audio.
 
@@ -105,7 +154,7 @@ deai-master --input "mix.wav" --stems-dir "mix Stems" --recommend-only
 deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity smart --mode full --out-dir "Smart export"
 ```
 
-Use the default auto profile with `--fidelity smart`. The existing `--fidelity auto` retains its previous behavior. Explicit `--fidelity 84`, `--fidelity 73` and `--fidelity rap` keep the chosen preset. Pass a known tempo with `--bpm 120` to override the estimate. Tempo sets effects timing for Drum Match and Clean Blend. Rap Focus records tempo for reference. All three use 0% global varispeed.
+Use the default auto profile with `--fidelity smart`. For ordinary auditions and exports, `--fidelity auto` retains its previous behavior. Explicit `--fidelity 84`, `--fidelity 73` and `--fidelity rap` keep the chosen preset. Pass a known tempo with `--bpm 120` to override the estimate. Tempo sets effects timing for Drum Match and Clean Blend. Rap Focus records tempo for reference. All three use 0% global varispeed.
 
 Smart checks alignment in both channels near the beginning, middle and end. Use matched stereo 48 kHz WAVs, a separate mix, one lead vocal, one drum stem and any additional parts. Use whole 20 ms blocks and at least two seconds of audio. Only a single extra silent frame at the end of a stem is accepted. Keep FFmpeg installed for full exports.
 
@@ -344,6 +393,10 @@ Or from [`dist/ai-audio-clean-master-v2-skill.zip`](./dist/ai-audio-clean-master
 │   ├── codex.md
 │   └── models.md
 ├── tests/
+│   ├── test_listening.py              # Preview, paired exports and retained runs
+│   ├── test_listen.py                 # Offline player and escaped filenames
+│   ├── test_preview.py                # Section selection and bounded reads
+│   ├── test_quality.py                # Change measurements and marker timing
 │   ├── test_fidelity.py               # Three-band blend, fades and drum correction
 │   ├── test_fidelity_defaults.py      # Default routing, full master and audition parity
 │   ├── test_rap.py                    # Rap Focus routing, alignment, stem separation and CLI

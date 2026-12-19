@@ -1,0 +1,298 @@
+"""Offline A/B player. Only small waveform envelopes and measurements are embedded."""
+from html import escape
+import json
+from urllib.parse import quote
+
+
+def _track(record):
+    # Keep media beside the HTML. A filename can contain URL delimiters, Unicode
+    # and even HTML markup. Do not embed source paths or other report fields.
+    name = str(record["file"])
+    if ("\\" in name or any(p in ("", ".", "..") for p in name.split("/"))
+            or not name.lower().endswith(".wav")):
+        raise ValueError("Use a relative WAV path within the listening folder.")
+    return {"url": "./" + quote(name), "peaks": record["peaks"]}
+
+
+def page(title, original, takes, *, start_frame=0):
+    """Make a self-contained page referencing one original and one or two local WAVs."""
+    if not 1 <= len(takes) <= 2 or start_frame < 0:
+        raise ValueError("Expected one or two takes and a nonnegative starting frame.")
+    frames = takes[0]["frames"]
+    if frames <= 0 or any(t["frames"] != frames for t in takes):
+        raise ValueError("All takes need the same positive frame count.")
+    tracks = [dict(_track(original), name="Original", lufs=original.get("metrics", {}).get("lufs"))]
+    for key, take in zip("AB", takes):
+        metrics = take["metrics"]
+        peak = max(metrics["peak8"], metrics.get("dbtp", metrics["peak8"]))
+        tracks.append(dict(_track(take), name=f"{key} · {take['name']}", peak=peak,
+                           lufs=metrics["lufs"], clips=metrics["clips"], quality=metrics["quality"]))
+    data = json.dumps(dict(tracks=tracks, start=start_frame / 48000, duration=frames / 48000),
+                      separators=(",", ":"), allow_nan=False)
+    # The HTML parser recognizes closing script tags even in JSON strings.
+    head, body = _PAGE.split("@@DATA@@")
+    return head.replace("@@TITLE@@", escape(str(title))) + data.replace("<", r"\u003c") + body
+
+
+_PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>@@TITLE@@ · DeAI Audio</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f7f7ff;--muted:#b4bad1;--line:#30334a;--mint:#67e6cd;--violet:#b9a1ff}
+body{margin:0 auto;width:min(1024px,93%);min-height:100vh;background:radial-gradient(ellipse at 75% 0,#21193b,transparent 56%),#080b14;color:var(--ink);font:1rem/1.48 system-ui,sans-serif}
+header,nav,.row,#cues{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header{padding:24px 0;font-size:1.2rem}
+header span{margin-left:auto;color:var(--mint);font-size:.9rem}
+header svg{width:36px}
+h1{font-size:clamp(1.25rem,4vw,1.8rem);margin:0;letter-spacing:-.025em;overflow-wrap:anywhere}
+h2{font-size:1.1rem;margin:0}
+p{margin:8px 0 0;font-size:.92rem;color:var(--muted)}
+section{background:linear-gradient(135deg,#181b2b,#101321);border:1px solid var(--line);border-radius:18px;margin:18px 0;padding:clamp(12px,2vw,22px)}
+button{cursor:pointer;font:600 .94rem/1.4 system-ui,sans-serif;background:#23263b;color:inherit;padding:10px 14px;border-radius:10px;border:1px solid #3b3f59;overflow-wrap:anywhere}
+button:hover{border-color:var(--violet)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+button[aria-pressed=true]{background:#393056;border-color:var(--violet)}
+#play{background:var(--violet);color:#110d1b;min-width:80px}
+#time,#span,#range,td{font-variant-numeric:tabular-nums}
+#span{color:var(--muted)}
+#range{color:var(--mint);font-size:.94rem}
+#wave{position:relative;height:152px;overflow:hidden;border-radius:10px;background:repeating-linear-gradient(90deg,#0b0e1c 0 calc(5% - 1px),#191b2d calc(5% - 1px) 5%);margin:16px 0}
+canvas,#seek{position:absolute;inset:0;width:100%;height:100%}
+#seek{appearance:none;background:transparent;margin:0;cursor:pointer;outline-offset:-3px}
+#seek::-webkit-slider-thumb{appearance:none;width:2px;height:152px;background:white}
+#seek::-moz-range-thumb{width:2px;border:none;height:152px;background:white}
+#band{position:absolute;inset-block:0;background:#a58aff37;border-inline:1px solid var(--violet)}
+.dot{position:absolute;width:24px;height:24px;padding:0;border:0;border-radius:50%;transform:translateX(-50%);background:radial-gradient(circle,var(--cue) 33%,#101321 35% 46%,transparent 48%)}
+.dot:hover{background:var(--cue)}
+#cues{margin-top:12px}
+#cues button{font-weight:500;border-left:3px solid var(--cue);font-size:.88rem;flex:1 1 auto}
+table{width:100%;border-collapse:collapse;table-layout:fixed;margin:12px 0}
+th,td{padding:10px 4px;text-align:right;font-size:.94rem;overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+th:first-child{text-align:left;color:var(--muted);font-weight:500}
+tr>:first-child{width:38%}
+.selected{color:var(--mint)}
+#notice{color:#ffb68d}
+summary{cursor:pointer;color:var(--violet);font-size:.95rem}
+footer{padding-bottom:24px}
+@media(max-width:560px){th,td{font-size:.875rem}nav button{flex:auto;padding:8px}.row{gap:8px}header{padding:16px 0}}
+</style>
+</head>
+<body>
+<header>
+<svg viewBox="0 0 48 48" fill="none" aria-hidden="true">
+<defs><linearGradient id="signal"><stop stop-color="#50f4db"/><stop offset="1" stop-color="#ce99ff"/></linearGradient></defs>
+<path stroke="url(#signal)" stroke-width="5.4" stroke-linecap="round" d="M12 5h11a19 19 0 0 1 0 38H12M4 20v8m8-14v20m8-17v14m8-10v6"/>
+</svg><b>DeAI Audio</b><span>Local playback</span>
+</header>
+<main>
+<h1>@@TITLE@@</h1>
+<p id="span"></p>
+<section aria-label="Compare audio">
+<nav aria-label="Listen to"></nav>
+<div id="wave">
+<canvas aria-hidden="true" width="2048" height="280"></canvas>
+<div id="band" hidden></div>
+<input id="seek" aria-label="Playback position" type="range" min="0" value="0" step="0.001">
+<div id="marks"></div>
+</div>
+<div class="row">
+<button id="play">Play</button><output id="time" aria-live="off"></output>
+<button id="loop" aria-pressed="false">Loop</button><span id="range"></span>
+</div>
+<p id="notice" role="alert" hidden></p>
+<p id="hint"></p>
+<div id="cues"></div>
+<noscript>Enable JavaScript to use this local player, or open the WAVs directly.</noscript>
+</section>
+<section>
+<h2>Quality dashboard</h2>
+<p>Changes against the original. The highlighted column follows the selected take.</p>
+<table aria-label="Take measurements"></table>
+<details><summary>How to read this</summary>
+<p>The table shows the 90th percentile of absolute changes. Markers show the largest signed change of at least 0.05 dB in each category. A dash means there was too little active signal. Use these values to choose where to listen.</p>
+<p>Drum impact measures the first 25 ms of each hit. Vocal detail measures 4–10 kHz energy during the first 25 ms of lead entries. Both use the full mix at times identified from the stems. Tonal balance compares upper frequencies with the body of the mix. Stereo width compares side energy with mid energy.</p>
+</details>
+</section>
+</main>
+<footer><p id="keys"></p><p>Keep this page and its WAV files together for offline playback.</p></footer>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const {tracks,start,duration} = JSON.parse($('data').textContent);
+const takes = tracks.slice(1);
+const kinds = {
+  drums:['Drum impact','#fab573'],vocals:['Vocal detail','#d7a4ff'],
+  tone:['Tonal balance','#67e6cd'],width:['Stereo width','#82bdff']
+};
+const db = n => n == null ? '—' : n.toFixed(2)+' dB';
+function stamp(position) {
+  const s = Math.floor((start+position)*100+0.00001);
+  return Math.floor(s/6000)+':'+String(Math.floor(s/100)%60).padStart(2,'0')+'.'+String(s%100).padStart(2,'0');
+}
+$('span').textContent = stamp(0)+' – '+stamp(duration)+'  ·  Stereo  ·  24-bit WAV  ·  48 kHz';
+$('keys').textContent = 'Space to play or pause · L to loop · 1 original · 2 take A'+
+  (takes.length===2 ? ' · 3 take B · X to swap A and B' : ' · X to swap original and A');
+const table = document.querySelector('table');
+function row(name, values, header=false) {
+  const tr = table.insertRow();
+  [name,...values].forEach((text,i) => {
+    const cell = document.createElement(header || i===0 ? 'th':'td');
+    if(header || i===0) cell.scope = header ? 'col':'row';
+    cell.textContent = text;
+    tr.append(cell);
+  });
+}
+row('Measurement',takes.map(t=>t.name),true);
+for(const [kind,[label]] of Object.entries(kinds)) row(label,takes.map(t=>db(t.quality.metrics[kind].db)));
+row('Loudness',takes.map(t=>t.lufs.toFixed(2)+' LUFS'));
+if(tracks[0].lufs!=null) row('Loudness change', takes.map(t=>{
+  const delta=t.lufs-tracks[0].lufs;
+  return (delta>=.005?'+':'')+(Math.abs(delta)<.005?0:delta).toFixed(2)+' LU';
+}));
+row('True peak',takes.map(t=>t.peak.toFixed(2)+' dBTP'));
+row('Clipped samples',takes.map(t=>t.clips));
+
+const seek = $('seek'), band = $('band'), canvas = document.querySelector('canvas');
+seek.max = duration;
+let active = 1, inspected = 1, loop = null;
+function fail(i) {
+  if(active!==i) return;
+  $('notice').textContent='Could not play '+tracks[i].name+'. Check the WAV file and your browser’s audio settings.';
+  $('notice').hidden=false;
+}
+const audio = tracks.map((track,i)=>{
+  const player = new Audio();
+  player.preload = 'metadata';
+  player.onerror = ()=>fail(i);
+  // Background tabs may suspend animation frames. Keep looping on media events too.
+  player.ontimeupdate = ()=>{
+    if(i===active && loop && !player.paused && player.currentTime>=loop[1])
+      player.currentTime=loop[0];
+  };
+  player.src = track.url;
+  player.onended = ()=>{
+    if(i===active && loop) {player.currentTime=loop[0];play()}
+  };
+  return player;
+});
+const tabs = tracks.map((t,i)=>{
+  const button=document.createElement('button');
+  button.textContent=t.name;
+  button.onclick=()=>choose(i);
+  document.querySelector('nav').append(button);
+  return button;
+});
+function play() {
+  const i=active;
+  $('notice').hidden=true;
+  audio[i].play().catch(err=>{if(err.name!=='AbortError') fail(i)});
+}
+function toggle() {
+  const a=audio[active];
+  if(!a.paused) return a.pause();
+  if(a.ended) a.currentTime=loop ? loop[0] : 0;
+  play();
+}
+function setLoop(at) {
+  loop=null;
+  if(at!=null) {
+    const from=Math.max(0,Math.min(at,duration-6));
+    loop=[from,Math.min(from+6,duration)];
+    band.style.left=100*from/duration+'%';
+    band.style.width=100*(loop[1]-from)/duration+'%';
+    audio[active].currentTime=from;
+  }
+  band.hidden=!loop;
+  $('loop').setAttribute('aria-pressed',String(!!loop));
+  $('range').textContent=loop ? stamp(loop[0])+' – '+stamp(loop[1]) : '';
+}
+function choose(i) {
+  if(active===i) return;
+  const prev=audio[active], resume=!prev.paused, time=prev.currentTime;
+  prev.pause();
+  active=i;
+  if(i) inspected=i;
+  $('notice').hidden=true;
+  audio[i].currentTime=time;
+  if(resume) play();
+  draw();
+}
+function draw() {
+  tabs.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===active)));
+  for(const tr of table.rows) [...tr.cells].forEach((c,i)=>c.classList.toggle('selected',i===inspected));
+  const g=canvas.getContext('2d'), w=canvas.width, mid=canvas.height/2;
+  g.clearRect(0,0,w,2*mid);
+  g.fillStyle=['#94c6ff','#b398ff','#52e3cf'][active];
+  const peaks=tracks[active].peaks;
+  peaks.forEach((v,i)=>{
+    const height=Math.max(1,mid*v);
+    g.fillRect(w*i/peaks.length,mid-height,w/peaks.length+0.5,height*2);
+  });
+  $('marks').replaceChildren();
+  $('cues').replaceChildren();
+  const cues=tracks[inspected].quality.highlights;
+  $('hint').textContent=tracks[inspected].name+(cues.length ? ' · Select a change to loop the passage.' : ' · No changes above the marker threshold.');
+  for(const [i,cue] of cues.entries()) {
+    const [name,color]=kinds[cue.kind];
+    const label=stamp(cue.time)+' · '+name+' '+(cue.db>0?'+':'')+db(cue.db);
+    const go=()=>{choose(inspected);setLoop(cue.time-2);play()};
+    const button=document.createElement('button');
+    button.style.setProperty('--cue',color);
+    button.textContent=label;
+    button.onclick=go;
+    $('cues').append(button);
+    const dot=document.createElement('button');
+    dot.className='dot';
+    dot.setAttribute('aria-label','Loop '+label);
+    dot.title=label;
+    dot.style.setProperty('--cue',color);
+    dot.style.left='clamp(12px,'+(100*cue.time/duration)+'%,calc(100% - 12px))';
+    dot.style.top=(4+24*i)+'px';
+    dot.onclick=go;
+    $('marks').append(dot);
+  }
+}
+function jump(t) {
+  if(loop && (t<loop[0] || t>=loop[1])) setLoop(null);
+  audio[active].currentTime=Math.min(duration,Math.max(0,t));
+}
+function tick() {
+  const a=audio[active];
+  if(loop && !a.paused && a.currentTime>=loop[1]) a.currentTime=loop[0];
+  const clock=stamp(a.currentTime);
+  if($('time').value!==clock) {
+    seek.value=a.currentTime;
+    seek.setAttribute('aria-valuetext',clock);
+    $('time').value=clock;
+  }
+  const action=a.paused?'Play':'Pause';
+  if($('play').textContent!==action) $('play').textContent=action;
+  requestAnimationFrame(tick);
+}
+$('play').onclick=toggle;
+$('loop').onclick=()=>setLoop(loop ? null : audio[active].currentTime);
+seek.oninput=()=>jump(Number(seek.value));
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey || e.altKey || e.metaKey) return;
+  const k=e.key.toLowerCase();
+  if(k===' ' && e.target.tagName==='BUTTON') return;
+  if(k===' ') toggle();
+  else if(k==='l' && !e.repeat) $('loop').click();
+  else if(k==='x' && !e.repeat) choose(active===1 ? (takes.length===2 ? 2:0):1);
+  else if(/^[123]$/.test(k) && Number(k)<=tracks.length) choose(Number(k)-1);
+  else if(k==='arrowleft' || k==='arrowright') jump(audio[active].currentTime+(k==='arrowleft'?-5:5));
+  else return;
+  e.preventDefault();
+});
+draw();
+tick();
+</script>
+</body>
+</html>
+"""
