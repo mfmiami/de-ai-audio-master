@@ -1,20 +1,30 @@
-# De-AI Audio Master
+# DeAI Audio
+
+<img align="right" src="https://deaiaudio.app/deai-icon.png" alt="" width="72" height="72">
+
+DeAI Audio uses your stems to smooth harsh highs and bring out detail in AI-generated music. Compare the result with the original, then export a 24-bit WAV.
+
+**[Try DeAI Audio in your browser](https://deaiaudio.app)** · **100% free** · No installation or account required.
+
+All audio processing runs in your browser. Your mix and stems stay on your device.
+
+Select **Load demo** to try the app without your own files. For your own song, choose a 48 kHz stereo WAV mix and its aligned stems, including one lead vocal and one drum stem. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**.
+
+## What's new
 
 **v2.12.0** adds [High Frequency Detail](#high-frequency-detail) and [preset and tempo recommendations](#smart-recommendations-in-v2120). High Frequency Detail defaults to **Off**. Choose Adaptive to apply the recommendation.
 
-**v2.11.0** — [Rap Focus](#rap-focus-for-hip-hop) gives rap and hip-hop vocals and drums separate room sounds, protects drum attacks and keeps the bass out of the added ambience. Choose it with `--profile hiphop --fidelity rap` in the CLI or request Rap Focus in the installed skill.
+**v2.11.0** introduced [Rap Focus](#rap-focus-for-hip-hop) for hip-hop mixes. It gives vocals and drums separate room sounds, protects drum attacks and keeps the bass out of the added ambience. Choose it with `--profile hiphop --fidelity rap` in the CLI or request Rap Focus in the installed skill.
 
-Existing defaults are unchanged. [Vocal Dance 84](ai-audio-clean-master/COMPARISONS.md) remains the default for compatible Vocal Dance sessions. Choose **73** for the same blend without the extra drum adjustment.
+In the CLI, [Vocal Dance 84](ai-audio-clean-master/COMPARISONS.md) corresponds to **Drum Match** and remains the default for compatible Vocal Dance sessions. Choose **73** (**Clean Blend**) for the same blend without the extra drum adjustment.
 
 > **Work in progress:** This tool has been verified on electronic/synth, vocal-led dance/EDM, guitar-driven rock, and vocal/drum-driven hip-hop tracks, and includes an `acoustic` archetype for unplugged, jazz, and classical mixes. Always run the audition pass first and trust your ears.
 
-A standalone, 100% local Python DSP tool for cleaning up common technical artifacts in AI-generated tracks (from tools like Suno or Udio) without wrecking the mix.
-
-Standard WAV mastering runs offline on CPU with NumPy, SciPy and SoundFile. Install FFmpeg for [Rap Focus](#rap-focus-for-hip-hop), 84, 73, other numbered comparisons or MP3 export. You can use the command line, the local browser UI or the included skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex.
-
 ## Run it standalone (no AI agent required)
 
-Every audio step happens locally on your machine. Nothing is uploaded anywhere, and there are zero API or token costs.
+This repository contains the Python version of DeAI Audio. Use the command line, launch the offline web interface or use the included [skill for Antigravity, Claude Code, Claude Desktop and OpenAI Codex](#optional-use-with-an-ai-agent-antigravity-claude-codex).
+
+Standard WAV processing runs offline on your CPU with NumPy, SciPy and SoundFile. Audio processing requires no uploads, API calls or tokens. Install FFmpeg for [Rap Focus](#rap-focus-for-hip-hop), 84, 73, other numbered comparisons or MP3 export.
 
 ### Option 1 · Classic processing with a single script
 
