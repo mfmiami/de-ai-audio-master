@@ -1,4 +1,4 @@
-"""Opt-in rap finish. Automatic selection never enters this module."""
+"""Rap Focus for manual or opt-in smart selection."""
 import json
 from pathlib import Path
 import time
@@ -87,7 +87,7 @@ class RapSession(render.Session):
 
 
 def master(source, output, stems, *, profile, varispeed, room, oversample, skip,
-           python_lufs, seed, bpm, mode, ranges, also_float32, also_mp3, started):
+           python_lufs, seed, bpm, mode, ranges, also_float32, also_mp3, started, recommendation=None, detail=None):
     from . import mastering
 
     problem = mastering._check_setup(source, stems, profile, varispeed, room, oversample,
@@ -100,12 +100,19 @@ def master(source, output, stems, *, profile, varispeed, room, oversample, skip,
     if mode not in ("audition", "full"):
         raise ValueError("Use audition or full mode")
     session = RapSession(source, stems, bpm)
+    session.recommendation = recommendation
+    if detail is not None:
+        session.detail = detail
     label = f"{Path(source).stem}-Rap-Focus"
     print(f"Rap Focus, {session.bpm:g} BPM, 0% global varispeed. Rendering the full song.")
     if mode == "full":
         result = mastering._full(session, VERSION, directory, label, also_float32, also_mp3)
     else:
         result = mastering._audition(session, VERSION, directory, label, ranges)
+    if recommendation:
+        result["recommendation"] = recommendation
+    if detail is not None:
+        result["detail"] = detail
     result.update(session.finish_details(VERSION))
     result.update(mode=mode, bpm=session.bpm, varispeed_pct=0., no_limiter=True, oversample=8,
                   room_preset="off", lufs_backend="ffmpeg-ebur128",

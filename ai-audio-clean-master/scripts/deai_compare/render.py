@@ -33,6 +33,7 @@ class Stems(Mapping):
                             if not p.name.startswith(".") and p.suffix.lower() == ".wav"
                             and p.is_file())
         self._by_name = {p.name: p for p in self.files}
+        self.extra = set()
         self.roles = {}
         for file in self.files:
             if source is not None and file.samefile(source):
@@ -40,7 +41,12 @@ class Stems(Mapping):
             info = sf.info(file)
             if info.channels == 1 and (info.samplerate, info.frames) == (SR, frames):
                 raise UnsupportedLayout(f"Use a stereo stem for this finish: {file.name}")
-            if (info.samplerate, info.frames, info.channels) != (SR, frames, 2):
+            if info.frames == frames + 1 and info.samplerate == SR and info.channels == 2:
+                tail, _ = sf.read(file, start=frames)
+                if np.any(tail != 0):
+                    raise ValueError(f"Non-silent extra frame: {file.name}")
+                self.extra.add(file.name)
+            elif (info.samplerate, info.frames, info.channels) != (SR, frames, 2):
                 raise ValueError(f"Stem must match the stereo mix rate and length: {file.name}")
             self.roles.setdefault(dsp.individual_stem_role(file.name), []).append(file)
         for name in ("drums", "lead"):
@@ -54,6 +60,8 @@ class Stems(Mapping):
 
     def _read(self, file):
         audio, rate = sf.read(file)
+        if file.name in self.extra and len(audio) == self.frames + 1 and not np.any(audio[-1]):
+            audio = audio[:-1]
         if rate != SR or audio.shape != (self.frames, 2) or not np.isfinite(audio).all():
             raise ValueError(f"Expected a finite, aligned stereo stem: {file.name}")
         return audio
@@ -189,6 +197,9 @@ class Session:
         return self._fade(73, base)
 
     def render(self, k):
+        if k == 84 and getattr(self, "detail", {}).get("mode", "off") != "off":
+            from .detail import process
+            return process(self, self.detail), self.pos
         if k == 84:
             y = fidelity.drum_body(self.x, self.three_band, self.stem, self.pos, self.target)
             return y, self.pos
@@ -268,6 +279,10 @@ class Session:
             metadata["edge_fade_ms"] = self._edge_ms[73 if k == 84 else k]
         if k == 40:
             metadata["backbeat_start"] = self.backbeat_start
+        if getattr(self, "recommendation", None):
+            metadata["recommendation"] = self.recommendation
+        if getattr(self, "detail", {}).get("requested", "off") != "off":
+            metadata["detail"] = self.detail
         metadata.update(self.finish_details(k))
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"
         _write_pair(wav, report, raw, payload)

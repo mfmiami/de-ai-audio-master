@@ -5,7 +5,7 @@ description: >-
   loudness-matched auditions, tonal matching, transient protection, Rap Focus
   for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.11.0"
+  version: "2.12.0"
   short-description: Local stem processing, stereo cleanup and 24-bit mastering
 ---
 
@@ -21,9 +21,15 @@ with the original at matched loudness and report audible limitations.
 3. **Preserve stereo coherence and dynamics.** Never apply independent-channel time-warping (causes L/R phase drift/flanging), raw early-reflection room slap, chunked crossfade seams, or brickwall loudness slamming.
 4. **Stay honest about third-party detectors.** Never claim a SubmitHub or other external AI-detector score unless the user actually tests the exported file and reports the result. Report any local metrics separately.
 
+## Smart recommendations and High Frequency Detail
+
+Use `--recommend-only` with a single mix and its matching stems to inspect the suggested preset, tempo and supporting measurements. Review ambiguous half-time counts with the user or use a known BPM. For a requested smart render, use the auto profile with `--fidelity smart`. This can recommend Drum Match, Clean Blend or Rap Focus. Respect an explicit finish or tempo. A stem may have one extra silent frame at the end.
+
+High Frequency Detail defaults to Off, including when smart preset selection suggests a treatment. Enable Adaptive only on request. Use `--fidelity smart --detail adaptive` when requested. Review the recommendation and its reason before rendering. Use `--fidelity 84 --detail vocal-air` or `--fidelity 84 --detail natural-highs` for a manual Drum Match override. Use the same choice for the audition and full export. Check the applied strength and any safety reduction in the final report. Clean Blend and Rap Focus keep their existing sound. Never infer a detector score from the recommendation.
+
 ## Rap Focus for rap and hip-hop
 
-When the user requests Rap Focus, use `--profile hiphop --fidelity rap` in the main script for both audition and full export. Selecting hip-hop alone keeps the classic profile and its +1.10% speed setting. The automatic genre selector never enables Rap Focus.
+When the user requests Rap Focus, use `--profile hiphop --fidelity rap` in the main script for both audition and full export. Selecting hip-hop alone keeps the classic profile and its +1.10% speed setting. The default auto mode keeps the previous routing. Smart preset selection can recommend Rap Focus.
 
 Use FFmpeg and matching 48 kHz stereo WAVs at least two seconds long with an equal frame count divisible by 960. Keep the mix outside the stem folder. Include exactly one lead vocal stem and one drum stem. Check the stem sum against the mix near the start, middle and end. If the inputs are incompatible, explain the problem before changing any settings.
 

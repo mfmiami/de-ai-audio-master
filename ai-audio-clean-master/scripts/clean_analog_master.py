@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-De-AI Audio Master (v2.11.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+De-AI Audio Master (v2.12.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
@@ -2441,7 +2441,7 @@ def parse_ranges(spec):
     return [(float(p.split("-")[0]), float(p.split("-")[1])) for p in spec.split(",")]
 
 
-FIDELITY_MODES = ("auto", "84", "73", "classic", "rap")
+FIDELITY_MODES = ("auto", "84", "73", "classic", "rap", "smart")
 
 
 def _fidelity_runner():
@@ -2480,6 +2480,7 @@ def process_track(
     transient_protection=False,
     room_preset="off",
     fidelity="auto",
+    detail="off",
 ):
     """Core standalone processing entry point usable from CLI, batch mode, or local web UI."""
     os.makedirs(out_dir, exist_ok=True)
@@ -2492,6 +2493,14 @@ def process_track(
     manual = (individual_stems or transient_protection or section_tonal_matching
               or source_aware_treble or no_limiter or room_preset != "off"
               or skip_stem_reamp or skip_mix_cleanup)
+    if detail not in ("off", "adaptive", "vocal-air", "natural-highs"):
+        raise ValueError("Unknown high frequency detail mode")
+    if detail != "off":
+        if fidelity == "classic" or manual or not stems_dir:
+            raise ValueError("Detail requires aligned stems and a compatible fidelity preset.")
+        if automatic:
+            fidelity = "smart" if profile == "auto" else "84"
+            automatic = False
     candidate = (profile in ("auto", "vocal-dance") and stems_dir and not manual)
     if fidelity != "classic" and (not automatic or candidate):
         runner = _fidelity_runner()
@@ -2501,7 +2510,7 @@ def process_track(
             print("Using classic processing because the comparison modules are unavailable.")
         else:
             result = runner.try_master(
-                input_path, out_dir, stems_dir, fidelity=fidelity, profile=profile,
+                input_path, out_dir, stems_dir, fidelity=fidelity, profile=profile, detail=detail,
                 varispeed_pct=varispeed_pct, room_preset=room_preset, oversample=oversample,
                 skip_stem=skip_stem_reamp, skip_mix=skip_mix_cleanup, python_lufs=force_python_lufs,
                 seed=seed, bpm=bpm, mode=mode, ranges=audition_ranges,
@@ -2829,9 +2838,9 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="De-AI Audio Master (v2.11.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="De-AI Audio Master (v2.12.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.11.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.12.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
     ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",
@@ -2844,6 +2853,8 @@ def main():
                          "+1.15 for rock and +1.10 for hiphop.")
     ap.add_argument("--oversample", type=int, choices=[4, 8], default=8,
                     help="Internal oversampling factor for saturation & HF regeneration (default: 8 = 384 kHz; use 4 for faster batch runs)")
+    ap.add_argument("--recommend-only", action="store_true",
+                    help="Check one mix and its stems and print a preset and tempo suggestion without rendering.")
     ap.add_argument("--bpm", type=float, default=None, help="Track BPM (auto-estimated from Drums/mix if omitted)")
     ap.add_argument("--audition-ranges", default="auto", help="'auto' (default) or comma-separated start-end seconds, e.g. 5-19,105-119")
     ap.add_argument("--out-dir", default="./deai_out", help="Output directory (default: ./deai_out)")
@@ -2854,8 +2865,10 @@ def main():
                     help="Vocal Dance: match tonal balance locally on a six-second grid")
     ap.add_argument("--source-aware-treble", action="store_true",
                     help="Vocal Dance: adapt high-frequency regeneration to the original mix (experimental)")
+    ap.add_argument("--detail", default="off", choices=("off", "adaptive", "natural-highs", "vocal-air"),
+                    help="High Frequency Detail for Drum Match (default: off). Adaptive is opt-in and may leave detail off.")
     ap.add_argument("--fidelity", choices=FIDELITY_MODES, default="auto",
-                    help="Auto uses 84 on eligible Vocal Dance sessions. Select 84 explicitly, "
+                    help="Smart follows a stem-based recommendation. Auto preserves previous defaults. Select 84 explicitly, "
                          "73 without drum correction, or classic for manual processing. "
                          "Use rap for Rap Focus with --profile hiphop or auto. Requires "
                          "FFmpeg and aligned 48 kHz stereo WAV stems including lead vocals and drums.")
@@ -2872,6 +2885,19 @@ def main():
     ap.add_argument("--python-lufs", action="store_true", help="Use built-in pure-Python BS.1770-4 loudness instead of ffmpeg")
     ap.add_argument("--seed", type=int, default=2026, help="Random seed")
     args = ap.parse_args()
+    if args.recommend_only:
+        if os.path.isdir(args.input):
+            ap.error("--recommend-only expects a single WAV and its stems.")
+        runner = _fidelity_runner()
+        if runner is None:
+            ap.error("Install the complete package to analyze stems.")
+        try:
+            from importlib import import_module
+            suggestion = import_module(".smart", runner.__package__).recommend(args.input, args.stems_dir)
+        except (ValueError, OSError, RuntimeError) as exc:
+            ap.error(str(exc))
+        print(json.dumps(suggestion, indent=2, allow_nan=False))
+        return
 
     if os.path.isdir(args.input):
         wavs = sorted(glob.glob(os.path.join(args.input, "*.wav")))
@@ -2902,7 +2928,7 @@ def main():
                 individual_stems=args.individual_stems,
                 transient_protection=args.transient_protection,
                 room_preset=args.room_preset,
-                fidelity=args.fidelity,
+                fidelity=args.fidelity, detail=args.detail,
                 also_float32=args.also_float32,
                 also_mp3=args.mp3,
                 force_python_lufs=args.python_lufs,
@@ -2928,7 +2954,7 @@ def main():
             individual_stems=args.individual_stems,
             transient_protection=args.transient_protection,
             room_preset=args.room_preset,
-            fidelity=args.fidelity,
+            fidelity=args.fidelity, detail=args.detail,
             also_float32=args.also_float32,
             also_mp3=args.mp3,
             force_python_lufs=args.python_lufs,
