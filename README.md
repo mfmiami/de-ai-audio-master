@@ -2,13 +2,13 @@
 
 <img align="right" src="https://deaiaudio.app/deai-icon.png" alt="" width="72" height="72">
 
-DeAI Audio uses your stems to smooth harsh highs and bring out detail in AI-generated music. Compare the result with the original, then export a 24-bit WAV.
+DeAI Audio uses your stems to smooth harsh highs and bring out detail in AI-generated music. It can help remove audio cues that some AI detectors look for. Results vary by track and detector.
 
 **[Try DeAI Audio in your browser](https://deaiaudio.app)** · **100% free** · No installation or account required.
 
 All audio processing runs in your browser. Your mix and stems stay on your device.
 
-Select **Load demo** to try the app without your own files. For your own song, choose a 48 kHz stereo WAV mix and its aligned stems, including one lead vocal and one drum stem. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**.
+Select **Load demo** to try the app without your own files. For your own song, choose a 48 kHz stereo WAV mix and its aligned stems, including one lead vocal and one drum stem. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Compare the result with the original, then export a 24-bit WAV.
 
 ## What's new
 
