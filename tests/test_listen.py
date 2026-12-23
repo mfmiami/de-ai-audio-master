@@ -40,6 +40,17 @@ class ListenTests(unittest.TestCase):
                 self.assertEqual(rendered["peak"], -1.11 if key == "A" else -1.07)
                 self.assertEqual(rendered["peaks"], expected["peaks"])
 
+    def test_protected_comparison_matches_playback_to_quietest_take(self):
+        self.ref["metrics"] = dict(lufs=-14.)
+        b = dict(make_take(), file="B.wav")
+        self.assertNotIn("volume", payload(listen.page("Demo", self.ref, [b]))["tracks"][0])
+        self.a["metrics"].update(lufs=-16., headroom=dict(gain_db=-2.))
+        tracks = payload(listen.page("Demo", self.ref, [self.a, b]))["tracks"]
+        for track in tracks:
+            self.assertAlmostEqual(track["volume"], 10 ** ((-16. - track["lufs"]) / 20))
+            self.assertLessEqual(track["volume"], 1.)
+        self.assertEqual(tracks[1]["gain"], -2.)
+
     def test_untrusted_names_and_url_characters(self):
         title = '<img src=x onerror="alert(1)"> @@DATA@@'
         name = '</script><script>alert(1)</script> @@TITLE@@'

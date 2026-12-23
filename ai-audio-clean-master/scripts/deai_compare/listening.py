@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import soundfile as sf
 
-from . import detail_choice, dsp, listen, mastering, preview, quality, rap, render, smart
+from . import detail_choice, listen, mastering, preview, rap, render, smart
 from .common import SR, meter
 
 PRESETS = {"84": 84, "73": 73, "rap": 101}
@@ -68,17 +68,9 @@ def _copy_reference(source, path, start, frames):
 
 
 def _preview_take(folder, label, session, version, clip):
-    y, pos, _ = session.checked_render(version)
     first = clip["start"] - clip["first"]
     stop = first + clip["frames"]
-    part = y[first:stop]
-    # Analyze only the audible selection. The context was checked independently.
-    stats = meter(part)
-    stats.update(peak8=dsp._true_peak_db(part, 8),
-                 clips=int(np.count_nonzero((part <= -1) | (part >= 1 - 2**-23))),
-                 quality=quality.analyze(session.x, y, session.stem, pos, first, stop))
-    if stats["clips"] or max(stats["peak8"], stats["dbtp"]) > -1:
-        raise ValueError("The preview exceeded its peak limit. Choose another passage.")
+    part, _, stats = session.checked_render(version, passage=(first, stop))
     path = folder / (label + "-Preview.wav")
     # checked_render already returns the final 24-bit samples.
     sf.write(path, part, SR, subtype="PCM_24")
@@ -192,7 +184,7 @@ def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_
             for h in stats["quality"]["highlights"]:
                 print(f"  {h['kind']} at {start_frame / SR + h['time']:.2f} s ({h['db']:+.2f} dB)")
             takes.append(take)
-        report = dict(engine="2.14.0", mode=mode, sample_rate=SR, bit_depth=24,
+        report = dict(engine="2.14.1", mode=mode, sample_rate=SR, bit_depth=24,
                       frames=frames, start_frame=start_frame, source_frames=sf.info(source).frames,
                       bpm=tempo, varispeed_pct=0, original=original, recommendation=suggestion, takes=takes)
         if clip:

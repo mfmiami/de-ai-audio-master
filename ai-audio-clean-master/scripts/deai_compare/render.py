@@ -1,6 +1,7 @@
 """Shared Vocal Dance comparison renderer for the package and bundled scripts."""
 from collections.abc import Mapping
 from contextlib import ExitStack
+from copy import copy
 from functools import cached_property
 import hashlib
 import io
@@ -10,12 +11,12 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from . import dsp
+from . import dsp, headroom
 from . import clarity, contour, fidelity, groove, harmonics, metrics, studio
-from .common import SR, meter, positions, printed
+from .common import HeadroomError, SR, amp, meter, positions, printed
+from .headroom import MAX_LOUDNESS_ERROR
 
 DEFAULT_VERSION = 84
-MAX_LOUDNESS_ERROR = .05
 VERSIONS = (7, *range(11, 41), 42, 44, 49, 57, 58, 59, 69, 70, 73, 74, 75, 84)
 
 
@@ -27,6 +28,7 @@ class Stems(Mapping):
     """Load one stem at a time for the room bus and role-specific adjustments."""
 
     def __init__(self, directory, frames, source=None):
+        self.gain = 1.
         self.directory = Path(directory)
         self.frames = frames
         self.files = sorted(p for p in self.directory.iterdir()
@@ -66,8 +68,15 @@ class Stems(Mapping):
             raise ValueError(f"Expected a finite, aligned stereo stem: {file.name}")
         return audio
 
+    def _load(self, file):
+        # Apply the same gain to file and role lookups, including preview slices.
+        audio = self._read(file)
+        if self.gain != 1.:
+            audio *= self.gain
+        return audio
+
     def __call__(self, role):
-        return self._read(self.require(role))
+        return self._load(self.require(role))
 
     def __iter__(self):
         return iter(self._by_name)
@@ -77,7 +86,7 @@ class Stems(Mapping):
 
     def __getitem__(self, name):
         # Restrict reads to the same validated file list as the room pass.
-        return self._read(self._by_name[name])
+        return self._load(self._by_name[name])
 
 
 class Session:
@@ -238,17 +247,87 @@ class Session:
             return self.balanced, self.pos
         return self._print(k)
 
-    def checked_render(self, k):
-        """Apply the same full-track safety checks before an audition or export."""
-        y, pos = self.render(k)
-        if y.shape != self.x.shape or not np.isfinite(y).all():
+    def _working_copy(self, gain_db):
+        """Reuse timing, alignment and paths, never a print from a different gain."""
+        work = copy(self)
+        for name in tuple(vars(work)):
+            if isinstance(getattr(type(work), name, None), cached_property):
+                delattr(work, name)
+        work.stem = copy(self.stem)
+        work.stem.gain = amp(gain_db)
+        work.x = self.x * work.stem.gain
+        work.target = meter(work.x)["lufs"]
+        work._edge_ms = {}
+        work.stem_details = []
+        return work
+
+    def checked_render(self, k, *, passage=None):
+        """Check the full context, then protect the exact audio being exported."""
+        work = self
+        working_db, source_peak = 0., None
+        detail = getattr(self, "detail", None)
+        settings = detail.copy() if detail else None
+        # An 84/73 pair shares the three-band base. Reuse its protected print
+        # only when the base itself failed, never for an 84-only peak.
+        shared = k in (73, 84) and (not settings or settings["mode"] == "off")
+        saved = getattr(self, "_protected_base", None) if shared else None
+        if saved is None:
+            try:
+                y, pos = self.render(k)
+            except HeadroomError:
+                # Leave the exception scope before retrying to release buffers
+                # retained by the traceback from the failed pass.
+                source_peak = dsp._true_peak_db(self.x, 8)
+                working_db = min(-3., -5. - source_peak)
+        else:
+            working_db, source_peak, _ = saved
+        if working_db:
+            work = self._working_copy(working_db)
+            if saved is not None:
+                work.three_band = saved[2]
+            else:
+                print("Retrying with additional headroom for loud peaks.", flush=True)
+            if settings:
+                work.detail = settings
+            try:
+                y, pos = work.render(k)
+            except HeadroomError as exc:
+                raise ValueError("Peak protection could not produce a safe mix. "
+                                 "Lower the mix and all stems together and retry.") from exc
+            if settings:
+                detail.clear()
+                detail.update(work.detail)
+            if saved is None:
+                self.stem_details[:] = work.stem_details
+                self._edge_ms.update(work._edge_ms)
+                if shared and "three_band" not in vars(self) and "three_band" in vars(work):
+                    self._protected_base = (working_db, source_peak, work.three_band)
+
+        if y.shape != work.x.shape or not np.isfinite(y).all():
             raise ValueError(f"Comparison {k:02d} returned invalid audio or length")
-        stats = meter(y)
-        stats["peak8"] = dsp._true_peak_db(y, 8)
-        stats["clips"] = int(np.count_nonzero((y <= -1.) | (y >= 1. - 2**-23)))
-        if (stats["clips"] or max(stats["dbtp"], stats["peak8"]) > -1.
-                or abs(stats["lufs"] - self.target) > MAX_LOUDNESS_ERROR):
-            raise ValueError(f"Comparison {k:02d} failed its peak or loudness check: {stats}")
+        stats = headroom.measure(y)
+        headroom.check_level(stats, work.target)
+        target = work.target
+        if passage is not None:
+            from . import quality
+            first, stop = passage
+            # Cutting a preview can create a new peak at either boundary.
+            # Measure the actual excerpt and keep the full context for cues.
+            cues = quality.analyze(work.x, y, work.stem, pos, first, stop)
+            y = y[first:stop]
+            if first or stop != len(work.x):
+                stats = headroom.measure(y)
+            target = stats["lufs"]
+        y, stats = headroom.finish(y, stats, target=target, restore_db=self.target - work.target,
+                                   working_db=working_db, source_peak=source_peak)
+        if passage is not None:
+            stats["quality"] = cues
+        if "headroom" in stats:
+            change = stats["headroom"]["gain_db"]
+            action = (f"lowered both channels by {-change:.2f} dB" if change < -.005
+                      else "kept the original loudness target")
+            print(f"Peak protection {action}. "
+                  f"Output {stats['lufs']:.2f} LUFS, {max(stats['peak8'], stats['dbtp']):.2f} dBTP.")
         return y, pos, stats
 
     def export(self, k, directory):
@@ -261,11 +340,12 @@ class Session:
         y, pos, stats = self.checked_render(k)
         # Read each stem once for the full report and the listening dashboard.
         stems = {role: self.stem(role) for role in ("drums", "lead")}
-        stats.update(metrics.measure(self.x, y, stems["drums"], stems["lead"], pos))
+        reference = headroom.matched_reference(self.x, stats)
+        stats.update(metrics.measure(reference, y, stems["drums"], stems["lead"], pos))
         if k in (73, 84, 101):
             from . import quality
-            stats["quality"] = quality.analyze(self.x, y, stems.__getitem__, pos)
-        del stems
+            stats["quality"] = quality.analyze(reference, y, stems.__getitem__, pos)
+        del stems, reference
         # The decoded array already has 24-bit dither. Do not add it a second time.
         data = io.BytesIO()
         sf.write(data, y, SR, format="WAV", subtype="PCM_24")
@@ -277,6 +357,9 @@ class Session:
                         max_offset_ms=float(np.max(abs(pos - np.arange(len(y)))) * 1000 / SR),
                         peak_cents=float(np.max(abs(1200 * np.log2(np.diff(pos))))),
                         sha256=hashlib.sha256(raw).hexdigest(), metrics=stats)
+        if "headroom" in stats:
+            metadata.update(source_lufs=self.target, target_lufs=stats["headroom"]["target_lufs"],
+                            headroom=stats["headroom"])
         if k in (49, 57, 58, 59, 69, 70, 74, 75):
             metadata["direct_processed_share"] = .065 if k == 74 else .12
         if k == 84:

@@ -26,7 +26,14 @@ def page(title, original, takes, *, start_frame=0):
         metrics = take["metrics"]
         peak = max(metrics["peak8"], metrics.get("dbtp", metrics["peak8"]))
         tracks.append(dict(_track(take), name=f"{key} · {take['name']}", peak=peak,
-                           lufs=metrics["lufs"], clips=metrics["clips"], quality=metrics["quality"]))
+                           lufs=metrics["lufs"], clips=metrics["clips"], quality=metrics["quality"],
+                           gain=metrics.get("headroom", {}).get("gain_db")))
+    # Only attenuate playback. The original and all rendered WAVs are immutable.
+    if (any((t["gain"] or 0.) < -.005 for t in tracks[1:]) and
+            all(t["lufs"] is not None for t in tracks)):
+        quietest = min(t["lufs"] for t in tracks)
+        for t in tracks:
+            t["volume"] = 10 ** ((quietest - t["lufs"]) / 20)
     data = json.dumps(dict(tracks=tracks, start=start_frame / 48000, duration=frames / 48000),
                       separators=(",", ":"), allow_nan=False)
     # The HTML parser recognizes closing script tags even in JSON strings.
@@ -105,6 +112,7 @@ footer{padding-bottom:24px}
 <button id="loop" aria-pressed="false">Loop</button><span id="range"></span>
 </div>
 <p id="notice" role="alert" hidden></p>
+<p id="matched" hidden>Playback levels matched for comparison. The WAVs keep their export levels.</p>
 <p id="hint"></p>
 <div id="cues"></div>
 <noscript>Enable JavaScript to use this local player, or open the WAVs directly.</noscript>
@@ -155,6 +163,9 @@ if(tracks[0].lufs!=null) row('Loudness change', takes.map(t=>{
   const delta=t.lufs-tracks[0].lufs;
   return (delta>=.005?'+':'')+(Math.abs(delta)<.005?0:delta).toFixed(2)+' LU';
 }));
+if(takes.some(t=>t.gain!=null)) row('Peak protection',takes.map(t=>
+  t.gain==null?'Off':t.gain<-.005?db(t.gain):'Original target'));
+$('matched').hidden=tracks[0].volume==null;
 row('True peak',takes.map(t=>t.peak.toFixed(2)+' dBTP'));
 row('Clipped samples',takes.map(t=>t.clips));
 
@@ -169,6 +180,7 @@ function fail(i) {
 const audio = tracks.map((track,i)=>{
   const player = new Audio();
   player.preload = 'metadata';
+  player.volume = track.volume ?? 1;
   player.onerror = ()=>fail(i);
   // Background tabs may suspend animation frames. Keep looping on media events too.
   player.ontimeupdate = ()=>{

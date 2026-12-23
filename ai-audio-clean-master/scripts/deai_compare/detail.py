@@ -905,8 +905,10 @@ class Detail:
 
 
 def rounded(y):
-    if not np.isfinite(y).all() or np.max(abs(y)) >= 1.0:
-        raise ValueError("Insufficient intermediate headroom for high-frequency detail.")
+    if not np.isfinite(y).all():
+        raise ValueError("Non-finite audio in high-frequency detail")
+    if np.max(abs(y)) >= 1.0:
+        raise common.HeadroomError("Insufficient intermediate headroom for high-frequency detail.")
     out = common.printed(y, 2914)
     out[[0, -1]] = 0.0
     return out
@@ -932,16 +934,22 @@ def safe_mix(base, candidate, target, report):
             if amount == 0
             else base + amount * (candidate - base)
         )
-        if not np.isfinite(y).all() or np.max(abs(y)) >= 1.0:
+        if not np.isfinite(y).all():
+            raise ValueError("Non-finite audio in high-frequency detail")
+        if np.max(abs(y)) >= 1.0:
+            if not amount:
+                raise common.HeadroomError("Insufficient headroom in the detail base")
             continue
         z = rounded(y) if amount else base
         shift = balance(z) - reference
         if abs(shift[0]) > 0.10 or abs(shift[1]) > 0.25:
             continue
         meter = common.meter(z)
-        if abs(meter["lufs"] - target) > 0.05 or meter.get("dbtp", -100) > -1.0:
+        if abs(meter["lufs"] - target) > 0.05:
             continue
-        if dsp._true_peak_db(z, 8) > -1.0:
+        if meter.get("dbtp", -100) > -1.0 or dsp._true_peak_db(z, 8) > -1.0:
+            if not amount:
+                raise common.HeadroomError("High-frequency detail exceeds the peak limit")
             continue
         report.update(
             strength=amount, mono_change_db=float(shift[0]), side_change_db=float(shift[1])

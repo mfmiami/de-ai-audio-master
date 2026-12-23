@@ -5,7 +5,7 @@ description: >-
   Smart Preview, A/B listening, waveform highlights, quality reports, Rap Focus
   for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.14.0"
+  version: "2.14.1"
   short-description: Local stem splitting (beta), Smart Preview and 24-bit cleanup
 ---
 
@@ -109,6 +109,8 @@ python3 ./scripts/compare_vocal_dance.py --input "mix.wav" --stems-dir "mix Stem
   --bpm 128 --versions 73 84 --out-dir "out/comparisons"
 ```
 
+Drum Match, Clean Blend, Rap Focus and numbered comparisons automatically retry once if an intermediate peak needs extra headroom. Keep the source and stem files untouched. If `metrics.headroom` is present, report the net gain change (`gain_db`), the original loudness and the adjusted target (`target_lufs`). The temporary working gain can be larger than the final reduction. A zero net adjustment means the original target was restored. When a take is reduced, `Listen.html` matches playback volume for comparison. Keep the protected WAV at its exported level.
+
 Each successful treatment writes a full-length 24-bit WAV and matching JSON. Check the report and listen to the export. Report the measured loudness difference, both true peaks, clipping count, timing changes and relevant vocal and drum errors. Treat missing event measurements as unavailable. If a check fails, report the reason and retain any completed versions. No external checker runs as part of this command.
 
 ### Step 2: Run the Audition Pass First (Default)
@@ -168,7 +170,7 @@ python3 ./scripts/clean_analog_master.py \
   --mode full
 ```
 
-With Rap Focus, 84 or 73, verify the JSON report beside the WAV. Confirm the requested finish, file hash, frame count, zero clipping, both true peaks at or below −1 dBTP, and loudness within 0.05 LU of the mix. For Rap Focus, verify `profile=hiphop`, `fidelity=rap`, `varispeed_pct=0` and the alignment checks. Report the measured timing changes and any limitations. The optional float file is a copy of the final 24-bit samples.
+With Rap Focus, 84 or 73, verify the JSON report beside the WAV. Confirm the requested finish, file hash, frame count, zero clipping, both true peaks at or below −1 dBTP, and loudness within 0.05 LU of the reported `target_lufs`. For Rap Focus, verify `profile=hiphop`, `fidelity=rap`, `varispeed_pct=0` and the alignment checks. Report the measured timing changes and any limitations. The optional float file is a copy of the final 24-bit samples.
 
 Before delivering the full-length master, verify and report the following.
 - Format & header: original sample rate, 24-bit stereo PCM WAV (1-LSB TPDF dither), exact duration/sample count, clean 44-byte RIFF/WAVE header (zero leftover generator metadata).

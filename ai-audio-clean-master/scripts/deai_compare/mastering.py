@@ -166,14 +166,17 @@ def _full(session, version, directory, label, also_float32, also_mp3):
     if also_mp3:
         mp3 = dsp.write_clean_mp3(str(wav), str(directory / f"{name}-320kbps.mp3"), overwrite=False)
     meta = json.loads(report.read_text(encoding="utf-8"))
-    return dict(output_wav=str(wav), report_path=str(report), sha256=meta["sha256"],
-                max_offset_ms=meta["max_offset_ms"], peak_cents=meta["peak_cents"],
-                float32_wav=float_path, mp3_path=mp3, spot_checks=files,
-                orig_duration_s=duration, duration_s=duration, sample_rate=SR, bit_depth=24,
-                dither="1-LSB TPDF", orig_lufs=session.target, proc_lufs=stats["lufs"],
-                orig_lra=session.original["lra"], proc_lra=stats["lra"],
-                orig_tp_dbtp=session.original["dbtp"], proc_tp_dbtp=max(stats["dbtp"], stats["peak8"]),
-                any_nan_or_inf=False, qa=stats["spectral_qa"], metrics=stats)
+    result = dict(output_wav=str(wav), report_path=str(report), sha256=meta["sha256"],
+                  max_offset_ms=meta["max_offset_ms"], peak_cents=meta["peak_cents"],
+                  float32_wav=float_path, mp3_path=mp3, spot_checks=files,
+                  orig_duration_s=duration, duration_s=duration, sample_rate=SR, bit_depth=24,
+                  dither="1-LSB TPDF", orig_lufs=session.target, proc_lufs=stats["lufs"],
+                  orig_lra=session.original["lra"], proc_lra=stats["lra"],
+                  orig_tp_dbtp=session.original["dbtp"], proc_tp_dbtp=max(stats["dbtp"], stats["peak8"]),
+                  any_nan_or_inf=False, qa=stats["spectral_qa"], metrics=stats)
+    if "headroom" in stats:
+        result.update(headroom=stats["headroom"], target_lufs=stats["headroom"]["target_lufs"])
+    return result
 
 
 def _ranges(x, ranges):
@@ -226,7 +229,7 @@ def _pair(source, master, index):
 
 def _audition(session, version, directory, label, ranges):
     spans = _ranges(session.x, ranges)
-    y, pos, _ = session.checked_render(version)
+    y, pos, stats = session.checked_render(version)
     pieces, pairs = [], []
     cursor = 0
     for i, (a, b) in enumerate(spans):
@@ -256,4 +259,7 @@ def _audition(session, version, directory, label, ranges):
                 for block in pieces:
                     dst.write(block)
         rollback.pop_all()
-    return dict(output_wav=str(wav), pairs=pairs)
+    result = dict(output_wav=str(wav), pairs=pairs)
+    if "headroom" in stats:
+        result["headroom"] = stats["headroom"]
+    return result

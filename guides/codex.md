@@ -63,9 +63,11 @@ Full render after listening:
 
 > Audition sounds clean. Measure the kick BPM from the Drums stem, run `--mode full` with that `--bpm`, verify the 44-byte WAV header and QA summary, and copy the 24-bit master to `~/Downloads/`.
 
+Drum Match, Clean Blend, Rap Focus and numbered comparisons handle loud peaks automatically. If the CLI lowers the export level, ask Codex for the source loudness, the adjusted target and the net gain change. Use `Listen.html` for a level-matched A/B comparison.
+
 ## 6. Use Rap Focus
 
-With v2.14.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts. Include one lead vocal stem and one drum stem.
+With v2.14.1 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts. Include one lead vocal stem and one drum stem.
 
 > Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
 
