@@ -1,0 +1,55 @@
+MIT License
+
+Copyright (c) 2019-present, Deezer SA.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+Attribution and modifications
+
+DeAI Audio uses Spleeter models released by Deezer Research. Authors of Spleeter include
+Romain Hennequin, Anis Khlif, Felix Voituret and Manuel Moussallam.
+Spleeter is described at https://doi.org/10.21105/joss.02154
+Authors' statement on the code and trained models, page 3
+https://www.theoj.org/joss-papers/joss.02154/10.21105.joss.02154.pdf#page=3
+Original license https://github.com/deezer/spleeter/blob/master/LICENSE
+
+DeAI Audio uses the vocal estimator from the two-stem release and all
+outputs of the four- and five-stem releases. The converter emits ONNX
+graphs for 512 stereo frames and stores convolution filters at half
+precision. The detailed mode pools piano with the other instruments.
+The in-browser processing uses the original mix to restore high
+frequencies and adjust boundaries between the stems.
+
+Original release https://github.com/deezer/spleeter/releases/download/v1.4.0/2stems.tar.gz
+Archive SHA-256 f3a90b39dd2874269e8b05a48a86745df897b848c61f3958efc80a39152bd692
+spleeter-2-0.onnx SHA-256 a0a4f36403c91b9786abe6341b0b0073e8d012fbeba6024c9c03f2925e59b4a1
+
+Original release https://github.com/deezer/spleeter/releases/download/v1.4.0/4stems.tar.gz
+Archive SHA-256 3adb4a50ad4eb18c7c4d65fcf4cf2367a07d48408a5eb7d03cd20067429dfaa8
+spleeter-4-0.onnx SHA-256 7ab8bf9920cf4de6d314bca5641431d6f6c5901fa14ffe7ec593777a9323bd20
+spleeter-4-1.onnx SHA-256 3abbd6b25b78072d14a1048140754da4d346c3afc76b680d9cb149a6c3158df0
+spleeter-4-2.onnx SHA-256 d0a1991e19e04f016833bfa95f3d7521e998be0ead458bb93f498623d2ece5f3
+spleeter-4-3.onnx SHA-256 c22e857c53a6de87a89c1c4181c84bcae3c7f603788408180baf62b0c70fd870
+
+Original release https://github.com/deezer/spleeter/releases/download/v1.4.0/5stems.tar.gz
+Archive SHA-256 25a1e87eb5f75cc72a4d2d5467a0a50ac75f05611f877c278793742513cc7218
+spleeter-5-0.onnx SHA-256 3f939f16f5dfb6407e372af92b843a0ca61231ced7161fc526d9446d824d8e05
+spleeter-5-1.onnx SHA-256 8878c6316de8303d32a2233259e6d9eed49ba32fe7d1a1c9b4b7205b9e3b6a1f
+spleeter-5-2.onnx SHA-256 8b634810c70a7003a99141eb13771be00168f9225b49822dcd86830089f43ae3
+spleeter-5-3.onnx SHA-256 429e346aa40eeb103ebc6c24bf0de34ca4b4a7a650fdcf09ecfebc699e97ff85
+spleeter-5-4.onnx SHA-256 b4aa0b90870da93ef089443711b0f956ef557ad2eaf039433844dbb19ee5167e

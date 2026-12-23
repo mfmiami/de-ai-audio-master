@@ -11,6 +11,8 @@ python3 -m venv ~/.venvs/audio-master
 ~/.venvs/audio-master/bin/pip install numpy scipy soundfile
 ```
 
+Install Node.js 22 or newer only if you plan to use the optional local stem splitter. On first use it downloads and verifies the Spleeter models. Audio stays on your machine.
+
 ## 2. Install the skill
 
 Global install:
@@ -63,7 +65,7 @@ Full render after listening:
 
 ## 6. Use Rap Focus
 
-With v2.13.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts in whole 20 ms blocks. Include one lead vocal stem and one drum stem.
+With v2.14.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts. Include one lead vocal stem and one drum stem.
 
 > Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
 
@@ -86,6 +88,10 @@ See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem req
 ## Smart recommendations and optional detail
 
 Ask for a preset and tempo recommendation with your mix and aligned stems. The analysis uses `--recommend-only` and writes no audio. High Frequency Detail defaults to Off even with `--fidelity smart`. To follow both suggestions, ask for Smart with Adaptive High Frequency Detail. For a specific Drum Match treatment, choose Natural Highs or Vocal Air. Use the same setting for the audition and final export.
+
+## Generate stems from a mix (beta)
+
+Ask Codex to split one 48 kHz stereo WAV using Detailed or Quick. For example, “Split my mix with Detailed, save the four 24-bit WAVs, then use the generated stems for Smart Preview.” Use `--split-only` for separation alone. See the [splitter guide](../README.md#stem-splitter-beta) for cache settings, the offline option and the two backing tracks.
 
 ## Smart Preview and local comparisons
 

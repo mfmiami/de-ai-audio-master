@@ -15,9 +15,8 @@ _CONTEXT = 3 * SR
 
 def _total(source):
     info = sf.info(source)
-    if (info.samplerate != SR or info.channels != 2 or info.frames < 2 * SR
-            or info.frames % _BLOCK):
-        raise ValueError("Preview requires 48 kHz stereo, at least 2 s, in 20 ms blocks")
+    if (info.samplerate != SR or info.channels != 2 or info.frames < 2 * SR):
+        raise ValueError("Preview requires 48 kHz stereo, at least 2 s")
     return info.frames
 
 
@@ -124,7 +123,8 @@ def session(source, stems, bpm, version, clip, recommendation):
         raise ValueError("Choose Drum Match, Clean Blend or Rap Focus for Smart Preview")
     total = _total(source)
     frames, start = clip["frames"], clip["start"]
-    if (frames not in {min(total, s * SR) for s in LENGTHS} or start % _BLOCK
+    if (frames not in {min(total, s * SR) for s in LENGTHS}
+            or (start % _BLOCK and start + frames != total)
             or clip != _span(total, start, frames)):
         raise ValueError("Invalid preview range. Recheck the original mix and stems.")
     cls = _RapPreview if version == rap.VERSION else _DancePreview

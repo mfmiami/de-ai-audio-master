@@ -7,7 +7,7 @@ import numpy as np
 from scipy import signal
 
 from . import dsp, render
-from .common import SR
+from .common import SR, window_mean
 
 VERSION = 101
 
@@ -45,7 +45,7 @@ def tempo(x, drums):
     # Onset contrast in 5 ms bins. Use the same envelope for both channels.
     upper = signal.sosfilt(signal.butter(2, 1800., "highpass", fs=SR, output="sos"),
                            drums, axis=0)
-    energy = np.sqrt(np.mean(upper.reshape(-1, SR // 200 * 2) ** 2, axis=1))
+    energy = np.sqrt(window_mean(upper, SR // 200, power=True))
     if energy.max() < 1e-5:
         return fallback
     flux = np.maximum(0., np.diff(energy))

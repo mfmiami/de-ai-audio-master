@@ -4,7 +4,7 @@ from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
 from . import dsp
-from .common import SR, amp, db, match
+from .common import SR, amp, db, match, window_centers, window_mean
 from . import contour, studio
 
 
@@ -34,7 +34,7 @@ def _attack_power(z):
     def power(polarity):
         audio = .5 * (z[:, 0] + polarity * z[:, 1])
         band = signal.oaconvolve(audio, h, mode="same")
-        return (band.reshape(-1, 240)**2).mean(1)
+        return window_mean(band, 240, power=True)
 
     return power(1), power(-1)
 
@@ -43,13 +43,13 @@ def attenuate(x, y, pos, lead, drums):
     """Narrow excess 4–10 kHz side energy at consonants and drum hits."""
     n = len(y)
     orig = _attack_power(x)
-    a, c = [np.interp(pos[120::240] / 240 - .5, np.arange(len(z)), z) for z in orig]
+    a, c = [np.interp(window_centers(pos, 240), np.arange(len(z)), z) for z in orig]
     b, d = _attack_power(y)
     a, b, c, d = [gaussian_filter1d(q, 3., mode="nearest") for q in (a, b, c, d)]
     vox = studio.vocal_events(lead, pos)
-    voice = studio.guard(n, *vox, 26, 45).reshape(-1, 240).mean(1)
+    voice = window_mean(studio.guard(n, *vox, 26, 45), 240)
     events, w = dsp._stem_attacks(drums, SR)
-    hits = studio.guard(n, np.searchsorted(pos, events), w, 21, 32).reshape(-1, 240).mean(1)
+    hits = window_mean(studio.guard(n, np.searchsorted(pos, events), w, 21, 32), 240)
     amount = np.maximum(voice, .68 * hits)
     delta = np.clip(db(a * d + 1e-16) - db(c * b + 1e-16), 0., 1.8)
     active = np.clip((db(a + c) - db(np.max(a + c)) + 50) / 15., 0., 1.)
@@ -66,7 +66,7 @@ def _band_power(z):
     side = .5 * (z[:, 0] - z[:, 1])
 
     def smooth(w):
-        return gaussian_filter1d((w.reshape(-1, 960)**2).mean(1), 3.)
+        return gaussian_filter1d(window_mean(w, 960, power=True), 3.)
 
     return smooth(mid), smooth(side)
 

@@ -87,8 +87,8 @@ class Session:
         self.source = Path(source)
         self.x, rate = sf.read(self.source, always_2d=True)
         n = len(self.x)
-        if rate != SR or self.x.shape[1] != 2 or n < 2 * SR or n % 960:
-            raise ValueError("Use 48 kHz stereo, at least 2 s, with a whole number of 20 ms blocks")
+        if rate != SR or self.x.shape[1] != 2 or n < 2 * SR:
+            raise ValueError("Use 48 kHz stereo, at least 2 s")
         if not np.isfinite(self.x).all():
             raise ValueError("Non-finite source audio")
         self.stem = Stems(stems_dir, n, self.source)

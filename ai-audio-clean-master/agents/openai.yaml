@@ -1,4 +1,4 @@
 interface:
   display_name: "DeAI Audio"
-  short_description: "Smart Preview, offline A/B listening and 24-bit audio cleanup"
+  short_description: "Stem splitting (beta), Smart Preview and 24-bit cleanup"
   default_prompt: "Use $ai-audio-clean-master to compare a Smart Preview of my mix and stems, review highlighted changes, and export the chosen 24-bit WAV after approval."
