@@ -2,11 +2,11 @@
 
 For an offline preview, run `python3 scripts/clean_analog_master.py --input mix.wav --stems-dir "mix Stems" --mode preview --fidelity 84 --compare-with 73` from this folder. Open `Listen.html` beside the WAVs. Switch to `--mode full` to render both complete songs. Choose `--compare-with rap` to include Rap Focus. The numbered comparison tool below remains available for historical treatments.
 
-**Vocal Dance defaults to 84 with High Frequency Detail off in v2.14.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
+**Vocal Dance defaults to 84 with High Frequency Detail off in v2.14.1.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
 
 For Rap Focus, use the main command with `--profile hiphop --fidelity rap`. The numbered comparison command only covers Vocal Dance.
 
-Use this local runner to compare numbered treatments at the original mix's integrated loudness. It keeps global varispeed at 0% and sets the room return to 16% of the dry signal's RMS before summing. The engine still applies small stereo-linked timing changes.
+This local runner targets the original mix's integrated loudness when the peaks allow it. It keeps global varispeed at 0% and sets the room return to 16% of the dry signal's RMS before summing. The engine still applies small stereo-linked timing changes.
 
 If you only have the stereo mix, use the [beta splitter](./SKILL.md#stereo-stem-splitter-beta) once and pass its four-WAV `stems` directory to every take. Keep the alternate backing separate.
 
@@ -69,7 +69,9 @@ The runner rebuilds prerequisite versions in memory, including intermediate 24-b
 
 Each successful version writes a full-length stereo PCM 24-bit WAV and a JSON report, such as `19.wav` and `19.json`. Use a new output directory for repeat runs. Existing outputs are protected. If a later comparison fails, earlier completed files remain.
 
-The runner rejects clipped prints, true peaks over −1 dBTP in either FFmpeg or the 8× check, and loudness differences over 0.05 LU. A loud source may leave insufficient headroom. Reports include the file SHA-256, loudness, true peak, timing, tonal and width changes, and event-based errors against the original mix. Missing event measurements appear as `null`. Use these measurements alongside listening tests. The runner makes no network requests or predictions about third-party scores.
+If an intermediate peak is too loud, the runner retries once with the same gain reduction on the mix and all stems. It restores as much level as possible with a −1.1 dBTP ceiling. A high final peak can also trigger a constant stereo gain reduction. No limiter is added. For a protected render, compare `source_lufs` with `target_lufs` and check `metrics.headroom.gain_db` for the net change. The offline player matches playback levels when a take is reduced.
+
+The runner rejects clipped prints, true peaks over −1 dBTP in either FFmpeg or the 8× check, and loudness differences over 0.05 LU from the effective target. Reports include the file SHA-256, loudness, true peak, timing, tonal and width changes, and event-based errors against the original mix. Missing event measurements appear as `null`. Use these measurements alongside listening tests. The runner makes no network requests or predictions about third-party scores.
 
 Compare `drum90` with `rms25_p90` and `crest25_p90`. The first measures peak differences around up to 200 strong hits. The other two measure RMS level and crest factor differences over the first 25 ms of all drum attacks above −38 dBFS in the reference mix, excluding the first and last 100 ms. Each value is a 90th-percentile absolute error in dB. A matched peak can hide a change in the body of the hit. See `active_hits_25ms` for the sample count. If 84 increases the 25 ms errors or the kick sounds less distinct, keep 73 for that track.
 

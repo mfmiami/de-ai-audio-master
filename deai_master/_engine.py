@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-DeAI Audio (v2.14.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+DeAI Audio (v2.14.1): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Classic processing runs locally with numpy, scipy and soundfile.
 The optional stereo splitter requires Node.js 22+ and caches verified model downloads.
@@ -2864,9 +2864,9 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="DeAI Audio (v2.14.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="DeAI Audio (v2.14.1): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.14.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.14.1")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
     split_group = ap.add_argument_group("Stereo stem splitter (beta, Node.js 22+)")

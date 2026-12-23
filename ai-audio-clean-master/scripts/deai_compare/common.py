@@ -14,6 +14,10 @@ SR = 48000
 SEED = 2026
 
 
+class HeadroomError(ValueError):
+    """A finite intermediate signal needs more room before 24-bit conversion."""
+
+
 def window_mean(audio, hop, *, power=False):
     """Measure complete windows plus the actual samples in a short final window."""
     n, tail = divmod(len(audio), hop)
@@ -134,8 +138,10 @@ def print_wav(file, y, seed):
     with sf.SoundFile(file, "w", samplerate=SR, channels=2, format="WAV", subtype="PCM_24") as f:
         for start in range(0, len(y), SR):
             v = y[start:start + SR]
-            if not np.isfinite(v).all() or np.max(np.abs(v)) >= 1. - 2**-22:
-                raise ValueError("Non-finite audio or insufficient headroom for dither")
+            if not np.isfinite(v).all():
+                raise ValueError("Non-finite audio before dither")
+            if np.max(np.abs(v)) >= 1. - 2**-22:
+                raise HeadroomError("Insufficient headroom for dither")
             dither = (a.uniform(-1, 1, v.shape) + b.uniform(-1, 1, v.shape)) * (.5 / 2**23)
             f.write(v + dither)
 

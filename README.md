@@ -12,6 +12,8 @@ Select **Load demo** to try the app without your own files. For your own song, c
 
 ## What's new
 
+**[v2.14.1](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.14.1)** brings [automatic peak protection](#automatic-peak-protection) to the CLI. If a loud mix stopped at the studio headroom check, rerun the same command. The CLI can now finish the export at a slightly lower level. No new flag is needed.
+
 **[v2.14.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.14.0)** adds the optional [stem splitter beta](#stem-splitter-beta) to the CLI. Export four 24-bit WAVs or go straight to Smart Preview and cleanup. A mix can now end between 20 ms boundaries. You can keep the last frame without trimming or padding the WAV yourself.
 
 **[v2.13.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.13.0)** brings [Smart Preview and A/B listening](#smart-preview-and-ab-listening) to the CLI. Try a short passage or compare two full renders. Open the offline listening page to switch takes at the same point, loop highlighted changes and read the quality dashboard. Each run keeps its own files.
@@ -155,6 +157,14 @@ The dashboard compares each take with the original. The table shows the 90th per
 
 The listening folder includes `session.json` with settings, timing, hashes and measurements. Highlight times are in seconds relative to each WAV. Add `start_frame / sample_rate` for the source timestamp. The page also compares each take’s loudness with the reference. Standard full renders of Drum Match, Clean Blend and Rap Focus also include `metrics.quality` in their JSON reports. The measurements describe signal changes and do not predict detector ratings.
 
+## Automatic peak protection
+
+Drum Match, Clean Blend, Rap Focus and the numbered comparisons aim for the original integrated loudness. If the mix runs out of headroom during processing, the CLI retries once at a lower level, turning down the mix and every stem together. This can take an extra pass. It restores as much level as the peaks allow. A final peak over −1 dBTP can also trigger a small reduction without a retry.
+
+The adjustment uses one constant gain for both channels throughout the export. It adds no limiter and preserves the frame count. Protected exports aim for −1.1 dBTP or lower. The CLI rejects clipped output, true peaks over −1 dBTP on either the FFmpeg or 8× check, and loudness more than 0.05 LU from the effective target. Classic processing keeps its existing controls.
+
+When protection runs, check the terminal or `metrics.headroom` in the JSON report. `working_gain_db` is the temporary change during processing. `gain_db` is the net change to the target, and `target_lufs` is the resulting loudness target. A net change of zero means the original target was safe. When a take needs a reduction, `Listen.html` matches playback to the quietest track. All WAVs keep their exported levels.
+
 ## High Frequency Detail
 
 This optional finish follows the existing Drum Match preset. **Off** preserves its original sound. **Adaptive** chooses between Off, Natural Highs and Vocal Air. It looks at the prominence of the lead in active passages, vocal and drum attacks per minute, the existing treble level and how quickly the top end falls away. These are listening suggestions. They do not predict a detector rating.
@@ -214,7 +224,7 @@ Audition mode renders the whole song before cutting loudness-matched excerpts. F
 
 The finish processes vocals, drums, bass and instruments in four groups. It keeps the bass out of the additional room return, balances that return at 14.8% of the original RMS before its edge fades, and protects drum attacks. It uses 8× oversampling, 0% global varispeed and the same stereo-linked microtiming as the two standard presets. It keeps the original duration. Listen for a wider top end and compare the vocal in mono before choosing a take.
 
-Leave room presets off, both cleanup stages on and the default seed in place. The renderer stops if it detects clipping, a true peak above −1 dBTP or a loudness difference over 0.05 LU from the original. It uses no final limiter. Processing is local. The preset does not predict detector scores or establish the origin of a recording.
+Leave room presets off, both cleanup stages on and the default seed in place. Rap Focus uses [automatic peak protection](#automatic-peak-protection) without a final limiter. Processing is local. The preset does not predict detector scores or establish the origin of a recording.
 
 ### Choose a Vocal Dance finish
 
@@ -227,7 +237,7 @@ Leave room presets off, both cleanup stages on and the default seed in place. Th
 | `--fidelity 73` | Use the same three-band blend when you prefer the kick without the extra correction. |
 | `--fidelity classic` | Keep the previous processing controls and profile speeds. |
 
-Both 84 and 73 use individual stems, transient protection, section tonal matching, source-aware treble, a 16% room return and 0% global varispeed. The frame count is unchanged. The small stereo-linked timing movements remain. The output has no final limiter. The renderer stops on clipping, a true peak above −1 dBTP or a loudness difference over 0.05 LU from the original.
+Both 84 and 73 use individual stems, transient protection, section tonal matching, source-aware treble, a 16% room return and 0% global varispeed. The frame count is unchanged. The small stereo-linked timing movements remain. Both use [automatic peak protection](#automatic-peak-protection) without a final limiter.
 
 Use aligned **48 kHz stereo WAVs**, at least two seconds long with matching frame counts. One extra silent frame at the end of a stem is allowed. Put the mix outside the stem folder. Include one lead vocal and one drum stem. Check musical alignment and use the actual tempo. The main command estimates BPM if omitted.
 

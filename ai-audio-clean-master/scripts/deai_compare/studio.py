@@ -13,7 +13,7 @@ from scipy.ndimage import gaussian_filter1d
 
 from . import dsp
 
-from .common import SR, amp, db, rms, match, local_error, active_bands, powers, printed
+from .common import HeadroomError, SR, amp, db, rms, match, local_error, active_bands, powers, printed
 
 
 def dry_mix(x: np.ndarray, stem, bpm: float, target: float, *, details=None) -> np.ndarray:
@@ -83,7 +83,7 @@ def studio(dry, wet, x, drums, pos, target) -> np.ndarray:
     del protected
     match(y, target)
     if dsp._true_peak_db(y, 8) > -1.1:
-        raise ValueError("Studio mix exceeds the -1.1 dBTP headroom limit")
+        raise HeadroomError("Studio mix exceeds the -1.1 dBTP headroom limit")
     return printed(y, 2026)
 
 
