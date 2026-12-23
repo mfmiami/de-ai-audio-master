@@ -2,11 +2,13 @@
 
 For an offline preview, run `python3 scripts/clean_analog_master.py --input mix.wav --stems-dir "mix Stems" --mode preview --fidelity 84 --compare-with 73` from this folder. Open `Listen.html` beside the WAVs. Switch to `--mode full` to render both complete songs. Choose `--compare-with rap` to include Rap Focus. The numbered comparison tool below remains available for historical treatments.
 
-**Vocal Dance defaults to 84 with High Frequency Detail off in v2.13.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
+**Vocal Dance defaults to 84 with High Frequency Detail off in v2.14.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
 
 For Rap Focus, use the main command with `--profile hiphop --fidelity rap`. The numbered comparison command only covers Vocal Dance.
 
 Use this local runner to compare numbered treatments at the original mix's integrated loudness. It keeps global varispeed at 0% and sets the room return to 16% of the dry signal's RMS before summing. The engine still applies small stereo-linked timing changes.
+
+If you only have the stereo mix, use the [beta splitter](./SKILL.md#stereo-stem-splitter-beta) once and pass its four-WAV `stems` directory to every take. Keep the alternate backing separate.
 
 ## Run a comparison
 
@@ -24,7 +26,7 @@ This writes `84.wav` and `84.json`. Add `--versions 73` for the alternative or `
 
 With the downloaded skill, run `python3 scripts/compare_vocal_dance.py` from its directory with the same arguments. From a repository checkout, `python -m experiments.v290` also works. These commands render whole tracks. The standard mastering command handles short A/B auditions.
 
-Supply a 48 kHz stereo WAV at least two seconds long, with a frame count divisible by 960 (20 ms). Put only the matching, time-aligned stereo stems in the stems directory. Each `.wav` must have the same rate and frame count as the mix. The runner checks dimensions. Listen for timing offsets yourself.
+Supply a 48 kHz stereo WAV at least two seconds long. Put only the matching, time-aligned stereo stems in the stems directory. Each `.wav` must have the same rate and frame count as the mix. The runner checks dimensions. Listen for timing offsets yourself.
 
 Use descriptive filenames with exactly one lead vocal and one drum stem, such as `Lead Vocals.wav` and `Drums.wav`. Versions 27 and 28 also need keys, synth and guitar. Version 29 needs bass and 30 needs percussion. Version 31 requires all those roles. Pass the actual track tempo in BPM. For 40, use `--backbeat-start` to specify an optional start time in seconds.
 

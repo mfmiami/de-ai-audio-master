@@ -10,7 +10,7 @@ from scipy import signal
 from scipy.ndimage import gaussian_filter1d as smooth, maximum_filter1d
 
 from . import contour, dsp, studio
-from .common import SR, amp, db, match, printed
+from .common import SR, amp, db, match, printed, window_centers, window_mean
 
 _HOP = SR // 200
 # Per band, low to high: FIR length, smoothing in 5 ms hops, dB limits for
@@ -36,11 +36,11 @@ def _powers(z):
     """Mid and side power in non-overlapping 5 ms windows."""
     mid = .5 * (z[:, 0] + z[:, 1])
     side = .5 * (z[:, 0] - z[:, 1])
-    return np.stack([(v.reshape(-1, _HOP) ** 2).mean(1) for v in (mid, side)], axis=1)
+    return np.stack([window_mean(v, _HOP, power=True) for v in (mid, side)], axis=1)
 
 
 def _project(values, pos):
-    centers = pos[_HOP // 2::_HOP] / _HOP - .5
+    centers = window_centers(pos, _HOP)
     grid = np.arange(len(values))
     if values.ndim == 1:
         return np.interp(centers, grid, values)

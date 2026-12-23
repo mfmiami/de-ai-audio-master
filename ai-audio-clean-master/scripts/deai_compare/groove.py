@@ -4,13 +4,13 @@ from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
 from . import clarity, contour
-from .common import SR
+from .common import SR, window_mean
 
 
 def kick_grid(drums, bpm):
     """Fit kick anchors to the neighborhood of the supplied tempo, in milliseconds."""
     low = signal.sosfilt(signal.butter(3, 150, fs=SR, output="sos"), drums.mean(1))
-    power = np.sqrt((low.reshape(-1, SR // 1000)**2).mean(1))
+    power = np.sqrt(window_mean(low, SR // 1000, power=True))
     rise = np.maximum(gaussian_filter1d(power, 5) - gaussian_filter1d(power, 25), 0.)
     peaks = signal.find_peaks(rise, distance=round(.6 * 60000 / bpm),
                               height=np.percentile(rise, 89))[0]

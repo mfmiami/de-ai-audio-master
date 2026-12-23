@@ -8,9 +8,11 @@
 # ]
 # ///
 """
-DeAI Audio (v2.13.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+DeAI Audio (v2.14.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
-Runs 100% locally on CPU with only numpy, scipy, and soundfile (ffmpeg is optional).
+Classic processing runs locally with numpy, scipy and soundfile.
+The optional stereo splitter requires Node.js 22+ and caches verified model downloads.
+Stem presets and MP3 export require FFmpeg.
 Supports five Hi-Fi 8x-oversampled (384 kHz internal) acoustic/stem-dominance archetypes
 with automatic stem-based AND stereo-only auto-routing, per-stem energy-adaptive drive scaling,
 elliptical sub-bass mono tightening, M/S stereo bloom, an optional --no-limiter wide-dynamic
@@ -2862,11 +2864,20 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="DeAI Audio (v2.13.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="DeAI Audio (v2.14.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.13.0")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.14.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
+    split_group = ap.add_argument_group("Stereo stem splitter (beta, Node.js 22+)")
+    split_group.add_argument("--split-stems", nargs="?", const="detailed", choices=("detailed", "quick"),
+                             help="Separate one WAV locally before cleanup. Downloads missing models once.")
+    split_group.add_argument("--split-only", action="store_true",
+                             help="Save the four 24-bit WAVs and stop. Defaults to Detailed.")
+    split_group.add_argument("--split-other", choices=("clean", "full"),
+                             help="Use lower-bleed Clean (default when available) or Full for cleanup.")
+    split_group.add_argument("--models-dir", help="Directory for verified Spleeter models")
+    split_group.add_argument("--offline", action="store_true", help="Never download missing splitter models")
     ap.add_argument("--profile", choices=["auto", "electronic", "vocal-dance", "rock", "hiphop", "acoustic"], default="auto",
                     help="DSP profile: 'auto' (default, detects from stems or stereo mix), 'electronic', 'vocal-dance', 'rock', 'hiphop', or 'acoustic'")
     ap.add_argument("--target-stem", default="auto",
@@ -2929,6 +2940,30 @@ def main():
         ap.error("Preview timing options require --mode preview")
     if (args.compare_with or args.dashboard) and args.mode == "audition":
         ap.error("Use --mode full or --mode preview for a listening dashboard")
+    if args.split_only or args.split_stems:
+        if args.stems_dir or os.path.isdir(args.input):
+            ap.error("Split one mix at a time. Omit --stems-dir to generate stems.")
+        if args.split_only and (args.recommend_only or args.mode != "audition" or args.mp3 or args.also_float32):
+            ap.error("Use --split-stems without --split-only to analyze or render.")
+        runner = _fidelity_runner()
+        if runner is None:
+            ap.error("Install the complete package or skill for stem splitting.")
+        try:
+            from importlib import import_module
+            splitter = import_module(".splitter", runner.__package__)
+            split = splitter.split(args.input, args.out_dir, mode=args.split_stems or "detailed",
+                                   other=args.split_other or "clean", models_dir=args.models_dir,
+                                   offline=args.offline)
+        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            ap.error(str(exc))
+        if args.split_only:
+            print(json.dumps(split, indent=2, allow_nan=False))
+            return
+        args.stems_dir = split["stems_dir"]
+        if args.fidelity == "auto":
+            args.fidelity = {"auto": "smart", "vocal-dance": "84", "hiphop": "rap"}.get(args.profile, "auto")
+    elif args.models_dir or args.split_other:
+        ap.error("--models-dir and --split-other require --split-only or --split-stems")
     if args.recommend_only:
         if os.path.isdir(args.input):
             ap.error("--recommend-only expects a single WAV and its stems.")

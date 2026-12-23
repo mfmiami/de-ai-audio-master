@@ -14,6 +14,23 @@ SR = 48000
 SEED = 2026
 
 
+def window_mean(audio, hop, *, power=False):
+    """Measure complete windows plus the actual samples in a short final window."""
+    n, tail = divmod(len(audio), hop)
+    width = hop if audio.ndim == 1 else hop * audio.shape[1]
+    blocks = audio[:n * hop].reshape(n, width)
+    means = (blocks ** 2 if power else blocks).mean(axis=1)
+    if tail:
+        rest = audio[-tail:]
+        means = np.append(means, (rest ** 2 if power else rest).mean())
+    return means
+
+
+def window_centers(pos, hop):
+    centers = np.minimum(np.arange(0, len(pos), hop) + hop // 2, len(pos) - 1)
+    return pos[centers] / hop - .5
+
+
 def amp(d):
     return np.power(10., d / 20.)
 

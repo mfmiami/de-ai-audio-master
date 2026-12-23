@@ -7,7 +7,7 @@ from scipy import signal
 from scipy.ndimage import gaussian_filter1d
 
 from . import dsp, metrics
-from .common import SR
+from .common import SR, window_mean
 
 NAMES = {84: "Drum Match", 73: "Clean Blend", 101: "Rap Focus"}
 _GRID = np.arange(700, 1801) / 10.
@@ -23,7 +23,7 @@ def _pulse(audio, upper=False):
         a = audio[start:start + _WINDOW]
         if upper:
             a = signal.sosfilt(high, a, axis=0)
-        env = np.sqrt(np.mean(a.reshape(-1, 96) ** 2, axis=1))
+        env = np.sqrt(window_mean(a, 48, power=True))
         rise = np.maximum(0., env[12:] - env[:-12])
         cap = np.quantile(rise, .998)
         if cap < .0008:
@@ -125,8 +125,8 @@ def recommend(source, stems):
     if not stems:
         raise ValueError("Select a matching stem directory.")
     x, rate = sf.read(source, always_2d=True)
-    if rate != SR or x.shape[1] != 2 or len(x) < 2*SR or len(x) % 960 or not np.isfinite(x).all():
-        raise ValueError("Use a finite 48 kHz stereo mix of at least two seconds in 20 ms blocks.")
+    if rate != SR or x.shape[1] != 2 or len(x) < 2*SR or not np.isfinite(x).all():
+        raise ValueError("Use a finite 48 kHz stereo mix of at least two seconds.")
     tracks = render.Stems(stems, len(x), source)
     checks = rap.alignment(x, tracks)
     return dict(analyze(x, tracks), alignment=checks, silent_tail_frames=len(tracks.extra))

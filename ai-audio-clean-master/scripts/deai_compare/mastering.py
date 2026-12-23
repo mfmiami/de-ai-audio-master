@@ -28,9 +28,8 @@ def _check_setup(source, stems, profile, varispeed, room, oversample, skip, pyth
     if oversample != 8 or seed != 2026:
         return "use 8x oversampling and the default seed (2026)"
     info = sf.info(source)
-    if (info.samplerate != SR or info.channels != 2 or info.frames < 2 * SR
-            or info.frames % 960):
-        return "use 48 kHz stereo, at least 2 seconds, in whole 20 ms blocks"
+    if (info.samplerate != SR or info.channels != 2 or info.frames < 2 * SR):
+        return "use 48 kHz stereo, at least 2 seconds"
     return None
 
 

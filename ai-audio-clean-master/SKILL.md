@@ -1,12 +1,12 @@
 ---
 name: ai-audio-clean-master
 description: >-
-  Clean and master local WAV mixes and aligned stems. Use for audio cleanup,
+  Clean and master local WAV mixes, split a stereo WAV into stems (beta) and use aligned stems. Use for audio cleanup,
   Smart Preview, A/B listening, waveform highlights, quality reports, Rap Focus
   for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.13.0"
-  short-description: Smart Preview, local A/B comparisons and 24-bit audio cleanup
+  version: "2.14.0"
+  short-description: Local stem splitting (beta), Smart Preview and 24-bit cleanup
 ---
 
 # DeAI Audio (`ai-audio-clean-master`)
@@ -20,6 +20,20 @@ with the original at matched loudness and report audible limitations.
 2. **Never use watery spectral resynthesis or cheap MIDI swaps.** Do not use General MIDI / FluidSynth presets, STFT sinusoidal peak-tracking (`SMS`), broadband random-phase resynthesis, or STFT octave bin-copying above the HF cliff, because these create watery "MP3 birdie" or metallic artifacts on exposed sections.
 3. **Preserve stereo coherence and dynamics.** Never apply independent-channel time-warping (causes L/R phase drift/flanging), raw early-reflection room slap, chunked crossfade seams, or brickwall loudness slamming.
 4. **Stay honest about third-party detectors.** Never claim a SubmitHub or other external AI-detector score unless the user actually tests the exported file and reports the result. Report any local metrics separately.
+
+## Stereo stem splitter (beta)
+
+Prefer original stems. When the user requests separation or wants a stem-based finish from a mix alone, use the full skill with Node.js 22+ on the path. Classic stereo cleanup can still run without the splitter. Accept one 48 kHz stereo PCM or float WAV from 2 to 320 seconds, up to 240 MB. Preserve the exact frame count even if the final 20 ms block is short. Do not pad or trim the source.
+
+```bash
+python3 scripts/clean_analog_master.py --input "mix.wav" --split-only --out-dir out
+python3 scripts/clean_analog_master.py --input "mix.wav" --stems-dir "out/mix-Split-Detailed/stems" --mode preview --fidelity smart --out-dir out
+```
+
+- Detailed is the default when splitting (about 197 MB). Use `--split-stems quick` for the lighter pass (about 79 MB). Only model files download from deaiaudio.app, are verified and cached in `~/.cache/deai-audio/spleeter-v1.4.0`. For a strictly offline request use `--offline`. Set `--models-dir` for a custom cache. No audio leaves the machine.
+- Use the actual `stems_dir` returned by the first command. Repeated runs get distinct folders. The four 24-bit stems are Vocals, Drums, Bass and Other. Clean reduces bleed when available. Request `--split-other full` for the reconstructing set. Keep the alternate outside the cleanup set.
+- To separate and process in one pass use `--split-stems detailed` in place of `--stems-dir`. With Auto profile and fidelity, this selects Smart. Use FFmpeg for preview and stock finishes. Respect the audition workflow and use matched timing checks as for original stems.
+- Report generated stems as estimates. Review `split.json` for the selected backing, gain and Full reconstruction error. Check isolation, vocal bleed and soft transients by ear. A good sum alone does not measure separation quality.
 
 ## Smart Preview and listening sessions
 
@@ -47,7 +61,7 @@ High Frequency Detail defaults to Off, including when smart preset selection sug
 
 When the user requests Rap Focus, use `--profile hiphop --fidelity rap` in the main script for both audition and full export. Selecting hip-hop alone keeps the classic profile and its +1.10% speed setting. The default auto mode keeps the previous routing. Smart preset selection can recommend Rap Focus.
 
-Use FFmpeg and matching 48 kHz stereo WAVs at least two seconds long with an equal frame count divisible by 960. Keep the mix outside the stem folder. Include exactly one lead vocal stem and one drum stem. Check the stem sum against the mix near the start, middle and end. If the inputs are incompatible, explain the problem before changing any settings.
+Use FFmpeg and matching 48 kHz stereo WAVs at least two seconds long with an equal frame count. Keep the mix outside the stem folder. Include exactly one lead vocal stem and one drum stem. Check the stem sum against the mix near the start, middle and end. If the inputs are incompatible, explain the problem before changing any settings.
 
 ```bash
 python3 ./scripts/clean_analog_master.py --input "Song.wav" --stems-dir "Song Stems" \
@@ -61,7 +75,7 @@ The finish processes vocals, drums, bass and instruments separately. The additio
 Use **84 by default** for Vocal Dance with compatible stems. Use **73** when requested or when the extra drum correction makes the kick less distinct. Both preserve the original frame count with 0% global varispeed and a 16% room return. They include individual stem treatment, transient protection, section tonal matching and source-aware treble. They use the same three-band blend and no final limiter. Only 84 makes the additional low-frequency adjustment during the first 25 ms of drum attacks.
 
 - For a known Vocal Dance song, pass `--profile vocal-dance`. When the user asks for 84, 73 or the new Vocal Dance default, use `--fidelity 84` or `--fidelity 73` explicitly so genre detection cannot change the requested finish. Keep these settings identical in the audition and master. Use the full installed folder with its companion modules.
-- Verify FFmpeg, one lead vocal and one drum stem, and aligned 48 kHz stereo WAVs at least two seconds long with the same frame count divisible by 960. Check the actual BPM. Use `--bpm` when known. The main script can estimate it. Check both the start and end for drift. Do not trim or resample the source to force eligibility.
+- Verify FFmpeg, one lead vocal and one drum stem, and aligned 48 kHz stereo WAVs at least two seconds long with the same frame count. Check the actual BPM. Use `--bpm` when known. The main script can estimate it. Check both the start and end for drift. Do not trim or resample the source to force eligibility.
 - In automatic mode other profiles keep their usual processing. Unsupported material or manual processing options can select the classic path. Confirm `fidelity`, `profile` and `varispeed_pct` in the result. If a requested numbered treatment cannot run, explain the specific incompatibility. A failed quality check stops that export.
 - For the previous workflow, existing room presets, a custom combination of stages or ablation, use `--fidelity classic`. An explicit room preset is a separate choice from 84 and 73. Classic Vocal Dance uses +1.25% global varispeed unless overridden, so specify `--varispeed-pct 0` for original duration. Stereo-linked microtiming can remain at 0% global varispeed.
 
@@ -88,7 +102,7 @@ Verify Python with NumPy, SciPy and SoundFile is available. Standard WAV masteri
 
 For full-length comparisons use [the comparison guide](./COMPARISONS.md) and [the companion script](./scripts/compare_vocal_dance.py). Omitting `--versions` renders 84 alone. Use `--versions 73` for the alternative or `--versions 73 84` to compare both. Listen to the kick under the vocal and compare `drum90`, `rms25_p90` and `crest25_p90`. Lower values indicate smaller differences from the original. Other numbered treatments are listed in the guide. Distinguish these comparison IDs from the older room preset numbers.
 
-Check the mix and aligned stereo stems for 48 kHz, identical frame counts divisible by 960, at least two seconds of audio and exactly one lead vocal and one drum stem. Verify musical alignment and BPM. Use the actual tempo and requested comparison numbers in a new output directory. Each treatment fixes global varispeed at 0% and the room return at 16% of dry RMS. Versions 39 and 40 require a stable kick grid.
+Check the mix and aligned stereo stems for 48 kHz, identical frame counts, at least two seconds of audio and exactly one lead vocal and one drum stem. Verify musical alignment and BPM. Use the actual tempo and requested comparison numbers in a new output directory. Each treatment fixes global varispeed at 0% and the room return at 16% of dry RMS. Versions 39 and 40 require a stable kick grid.
 
 ```bash
 python3 ./scripts/compare_vocal_dance.py --input "mix.wav" --stems-dir "mix Stems" \
