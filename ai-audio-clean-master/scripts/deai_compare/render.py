@@ -376,6 +376,8 @@ class Session:
             metadata["recommendation"] = self.recommendation
         if getattr(self, "detail", {}).get("requested", "off") != "off":
             metadata["detail"] = self.detail
+        from .smart_import import annotate
+        annotate(metadata)
         metadata.update(self.finish_details(k))
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"
         _write_pair(wav, report, raw, payload)

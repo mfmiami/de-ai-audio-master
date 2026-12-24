@@ -67,7 +67,7 @@ Drum Match, Clean Blend, Rap Focus and numbered comparisons handle loud peaks au
 
 ## 6. Use Rap Focus
 
-With v2.14.1 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned 48 kHz stereo WAVs with equal frame counts. Include one lead vocal stem and one drum stem.
+With v2.15.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned stereo WAVs with equal frame counts after import. Include one lead vocal stem and one drum stem.
 
 > Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
 
@@ -91,9 +91,15 @@ See the [comparison guide](../ai-audio-clean-master/COMPARISONS.md) for stem req
 
 Ask for a preset and tempo recommendation with your mix and aligned stems. The analysis uses `--recommend-only` and writes no audio. High Frequency Detail defaults to Off even with `--fidelity smart`. To follow both suggestions, ask for Smart with Adaptive High Frequency Detail. For a specific Drum Match treatment, choose Natural Highs or Vocal Air. Use the same setting for the audition and final export.
 
+## Check a mix and its stems
+
+> Use `$ai-audio-clean-master` to check Song.wav and Song Stems.zip. The lead vocal is 01.wav and the drums are 02.wav. Show me any timing differences and estimate the resources for a Drum Match preview before rendering.
+
+[Smart Import](../README.md#smart-import) accepts stereo 44.1, 48 or 96 kHz WAVs. `--preflight` reports proposed timing changes and rough CPU time and RAM needs. Use `--auto-align` to apply verified fixes on copies. Repeat your `--stem-role` choices for the final export.
+
 ## Generate stems from a mix (beta)
 
-Ask Codex to split one 48 kHz stereo WAV using Detailed or Quick. For example, “Split my mix with Detailed, save the four 24-bit WAVs, then use the generated stems for Smart Preview.” Use `--split-only` for separation alone. See the [splitter guide](../README.md#stem-splitter-beta) for cache settings, the offline option and the two backing tracks.
+Ask Codex to split one 44.1, 48 or 96 kHz stereo WAV using Detailed or Quick. For example, “Split my mix with Detailed, save the four 24-bit WAVs, then use the generated stems for Smart Preview.” Use `--split-only` for separation alone. See the [splitter guide](../README.md#stem-splitter-beta) for cache settings, the offline option and the two backing tracks.
 
 ## Smart Preview and local comparisons
 

@@ -184,11 +184,13 @@ def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_
             for h in stats["quality"]["highlights"]:
                 print(f"  {h['kind']} at {start_frame / SR + h['time']:.2f} s ({h['db']:+.2f} dB)")
             takes.append(take)
-        report = dict(engine="2.14.1", mode=mode, sample_rate=SR, bit_depth=24,
+        report = dict(engine="2.15.0", mode=mode, sample_rate=SR, bit_depth=24,
                       frames=frames, start_frame=start_frame, source_frames=sf.info(source).frames,
                       bpm=tempo, varispeed_pct=0, original=original, recommendation=suggestion, takes=takes)
         if clip:
             report["preview"] = clip
+        from .smart_import import annotate
+        annotate(report)
         (stage / "session.json").write_text(json.dumps(report, allow_nan=False, indent=2) + "\n",
                                             encoding="utf-8")
 
