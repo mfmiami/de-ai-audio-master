@@ -123,6 +123,8 @@ def try_master(source, output, stems, *, fidelity, profile, varispeed_pct, room_
                   section_tonal_matching=True, source_aware_treble=True,
                   stem_details=session.stem_details, lufs_backend="ffmpeg-ebur128",
                   elapsed_s=round(time.time() - started, 1))
+    from .smart_import import annotate
+    annotate(result)
     print(json.dumps(result, indent=2, allow_nan=False))
     return result
 

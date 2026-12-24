@@ -8,9 +8,11 @@ DeAI Audio uses original stems or locally generated stems to smooth harsh highs 
 
 All audio processing runs in your browser. Your mix and stems stay on your device.
 
-Select **Load demo** to try the app without your own files. For your own song, choose a 48 kHz stereo WAV mix. Add aligned stems including one lead vocal and one drum stem, or choose **Generate stems** (beta) if you only have the mix. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Use Smart Preview to try a passage, compare two presets against the original, then export a full 24-bit WAV.
+Select **Load demo** to try the app without your own files. For your own song, choose a 44.1, 48 or 96 kHz stereo WAV mix. Add aligned WAV stems individually or from a ZIP, including one lead vocal and one drum stem, or choose **Generate stems** (beta) if you only have the mix. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Use Smart Preview to try a passage, compare two presets against the original, then export a full 24-bit WAV.
 
 ## What's new
+
+**[v2.15.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.15.0)** brings [Smart Import](#smart-import) to the CLI. Check a folder or ZIP of stems, mix 44.1, 48 and 96 kHz WAVs, assign instrument roles and review timing corrections before rendering. A local estimate helps you choose between a short preview and a full render. The presets, automatic peak protection and default detail setting stay the same.
 
 **[v2.14.1](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.14.1)** brings [automatic peak protection](#automatic-peak-protection) to the CLI. If a loud mix stopped at the studio headroom check, rerun the same command. The CLI can now finish the export at a slightly lower level. No new flag is needed.
 
@@ -34,7 +36,7 @@ Standard WAV processing runs offline on your CPU with NumPy, SciPy and SoundFile
 
 ### Option 1 · Classic processing with a single script
 
-The single-file command runs the classic profiles. For the splitter, Rap Focus, 84 or 73, install the package below or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip).
+The single-file command runs the classic profiles. For Smart Import, the splitter, Rap Focus, 84 or 73, install the package below or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip).
 
 ```bash
 # Audition pass first (--profile auto detects electronic, vocal-dance, rock, hiphop, or acoustic from stems or stereo mix)
@@ -71,15 +73,48 @@ deai-master --input "/path/to/album_folder" --profile auto --mode full --also-fl
 # 2. Local browser UI (100% offline, zero extra dependencies)
 deai-master-ui --open
 
-# 3. Full-length Vocal Dance comparisons (requires FFmpeg and 48 kHz stems)
+# 3. Full-length Vocal Dance comparisons (requires FFmpeg and aligned stereo stems)
 deai-master-compare --input "mix.wav" --stems-dir "mix Stems" --bpm 128 --versions 73 84 --out-dir out/comparisons
 ```
 
 The local web interface at `http://127.0.0.1:8765` offers Vocal Dance finish selection, playback controls for matched auditions and downloads of the master and its measurement report.
 
+## Smart Import
+
+Use the installed CLI or the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip). Keep the stereo mix separate from its stems. For Drum Match, Clean Blend and Rap Focus, include one lead vocal, one drum stem and any additional instruments.
+
+Start with `--preflight`. It prints a JSON report and stops before rendering, splitting or downloading models. Include the same preset, mode and comparison flags you plan to use. `--estimate` is an alias.
+
+```bash
+# Check a ZIP with two filenames the app cannot identify on its own.
+deai-master --input "Song.wav" --stems-zip "Song Stems.zip" \
+  --stem-role "01.wav=lead" --stem-role "02.wav=drums" \
+  --mode preview --fidelity 84 --compare-with 73 --preflight
+
+# After reviewing any proposed corrections, preview the pair.
+deai-master --input "Song.wav" --stems-zip "Song Stems.zip" \
+  --stem-role "01.wav=lead" --stem-role "02.wav=drums" \
+  --mode preview --fidelity 84 --compare-with 73 --auto-align --out-dir out
+
+# Estimate a local split without fetching the model or generating stems.
+deai-master --input "Song.wav" --split-only --split-stems quick --preflight
+```
+
+| What to check | How it works |
+| --- | --- |
+| WAV format | Stock presets and the splitter accept stereo PCM (16, 24 or 32-bit) and float WAVs at 44.1, 48 or 96 kHz. Rates can differ across parts. The CLI converts temporary copies to 48 kHz, rounding duration to the nearest frame. Native 48 kHz files skip conversion. Full stock exports stay 24-bit, 48 kHz. |
+| Stem files | Supply `--stems-dir "Song Stems"` or `--stems-zip "Song Stems.zip"`. Batch mode looks for a sibling stem folder before a matching ZIP. ZIPs may contain subfolders. Use unique WAV filenames and unencrypted stored or deflated entries, up to 64 WAVs, 500 MB each and 3 GB expanded in total. |
+| Roles | Check `stems[].role`. Repeat `--stem-role "filename.wav=role"` as needed. Choose `lead`, `backing`, `drums`, `bass`, `percussion`, `guitar`, `keys`, `strings`, `brass`, `synth` or `other`. With split exports, choose only one Other version. |
+| Timing | Check `issues` and `corrections` if `ready` is false. Positive `shift_earlier_frames` moves both channels earlier. Negative values delay them. Positive `end_pad_frames` adds silence and negative values trim silence. Counts use the 48 kHz timeline. |
+| Resources | `estimate` shows a CPU time range, estimated working memory by stage, hardware hints and a suggested first pass. Estimates exclude import, model downloads and retries. Installed RAM is different from currently free memory. |
+
+`--auto-align` is optional. It can correct a consistent offset up to 250 ms and reconcile length differences up to two seconds. The tool compares the beginning, middle and end, checks the corrected stem sum against the mix and refuses to cut nonzero samples. One extra silent end frame is already accepted. If a take drifts or fails validation, re-export aligned stems from the same session. Reuse your role and timing options for each run. Temporary files are removed when the command exits.
+
+The same options work with `deai-master-compare`. Supply `--bpm` and `--out-dir` for an actual numbered comparison. Classic keeps its native sample rate and needs matching stem rates and lengths. Role assignment and automatic timing correction apply to the stock stem workflow.
+
 ## Stem splitter (beta)
 
-Use your original, aligned stems when available. For a stereo mix alone, install the full CLI or extract the full skill and install [Node.js 22 or newer](https://nodejs.org/). No npm setup is needed. Normal cleanup does not require Node. The optional splitter runs on the CPU and accepts one stereo 48 kHz WAV at a time, 2–320 seconds and up to 240 MB, in uncompressed PCM (16, 24 or 32-bit) or floating point. FFmpeg is needed for the stock cleanup presets. Splitting alone works without it.
+Use your original, aligned stems when available. For a stereo mix alone, install the full CLI or extract the full skill and install [Node.js 22 or newer](https://nodejs.org/). No npm setup is needed. Normal cleanup does not require Node. The optional splitter runs on the CPU and accepts one stereo WAV at a time at 44.1, 48 or 96 kHz, 2–320 seconds and up to 240 MB at the 48 kHz processing rate, in uncompressed PCM (16, 24 or 32-bit) or floating point. FFmpeg is needed for the stock cleanup presets. Splitting alone works without it.
 
 ```bash
 # Export the four stems with Detailed, then stop.
@@ -106,13 +141,13 @@ With `--split-stems`, the default Auto profile and Auto fidelity use Smart prese
 
 On first use the splitter fetches only the required model files from [deaiaudio.app](https://deaiaudio.app) and checks their SHA-256 hashes. Your audio stays local. Quick and Detailed share the four-stem files. For an offline machine, copy the populated cache there and point `--models-dir` at the folder containing the ONNX files.
 
-Each run creates a new numbered folder if needed. Use its **stems/** subfolder for cleanup. It contains Vocals, Drums, Bass and one Other WAV, all stereo 24-bit at the original 48 kHz frame count. **alternate/** holds the other backing version when available. Never mix both backing tracks together. **split.json** records the model, choices, shared gain (`scale`), processing time and maximum absolute error of the printed Full sum (`fullSumPeakError`). A close sum checks reconstruction only. Listen to the separate tracks for vocal leakage, softened attacks and missing instruments.
+Each run creates a new numbered folder if needed. Use its **stems/** subfolder for cleanup. It contains Vocals, Drums, Bass and one Other WAV, all stereo 24-bit at the imported 48 kHz frame count. **alternate/** holds the other backing version when available. Never mix both backing tracks together. **split.json** records the model, choices, shared gain (`scale`), processing time and maximum absolute error of the printed Full sum (`fullSumPeakError`). A close sum checks reconstruction only. Listen to the separate tracks for vocal leakage, softened attacks and missing instruments.
 
 The CLI and [public browser app](https://deaiaudio.app) use the same separation and refinement methods. The browser can use WebGPU, so results can differ slightly. The optional local Python web interface accepts existing stems. See the [Spleeter weights and attribution](ai-audio-clean-master/scripts/deai_compare/split/lib/SPLEETER-LICENSE.txt), [ONNX Runtime license](ai-audio-clean-master/scripts/deai_compare/split/lib/ORT-LICENSE.txt) and [third-party notices](ai-audio-clean-master/scripts/deai_compare/split/lib/ort-1.30/ThirdPartyNotices.txt).
 
 ## Smart Preview and A/B listening
 
-Install the CLI or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip) and install FFmpeg. Use a stereo 48 kHz WAV and its aligned stereo stems, including one lead vocal and one drum stem. Put the original mix outside the stem folder. These examples use the same inputs and keep the original pitch and duration.
+Install the CLI or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip) and install FFmpeg. Use a stereo 44.1, 48 or 96 kHz WAV and its aligned stereo stems, including one lead vocal and one drum stem. Put the original mix outside the stem folder. These examples use the same inputs and keep the original pitch and duration.
 
 ```sh
 # Try the suggested 24-second passage with Drum Match and Clean Blend.
@@ -178,7 +213,7 @@ This optional finish follows the existing Drum Match preset. **Off** preserves i
 
 Both detail finishes blend the dry mix across sections, match drum decay to the interval before the next hit, and generate overtones from the music itself. They protect consonants and drum peaks, check mid and side power, and reduce the harmonic contribution if level or balance moves too far. The reported strength is the share of the optional harmonic treatment after those checks. It excludes the adaptive drum and room work. Natural Highs evaluates two room mixes and usually takes longer.
 
-Drum Match keeps a 16% wet-to-direct RMS ratio at summing, zero global varispeed, the original frame count and 48 kHz stereo 24-bit WAV output. Local timing changes remain stereo-linked. No new limiter is applied. Clean Blend and Rap Focus retain their own settings. Compare a chorus, a sparse verse and the drum tails at equal playback level.
+Drum Match keeps a 16% wet-to-direct RMS ratio at summing, zero global varispeed, the imported frame count and 48 kHz stereo 24-bit WAV output. Local timing changes remain stereo-linked. No new limiter is applied. Clean Blend and Rap Focus retain their own settings. Compare a chorus, a sparse verse and the drum tails at equal playback level.
 
 Use the full distribution with its companion modules and FFmpeg. The default is `--detail off`. For a manual override, use `--fidelity 84 --detail natural-highs` or `--fidelity 84 --detail vocal-air`. A request for extra detail requires aligned stereo stems, one lead and one drum stem and the stock Drum Match processing settings. Explicit incompatible choices stop with a message. Adaptive can leave detail off. The independent classic workflow remains available with detail off.
 
@@ -201,7 +236,7 @@ deai-master --input "mix.wav" --stems-dir "mix Stems" --fidelity smart --mode fu
 
 Use the default auto profile with `--fidelity smart`. For ordinary auditions and exports, `--fidelity auto` retains its previous behavior. Explicit `--fidelity 84`, `--fidelity 73` and `--fidelity rap` keep the chosen preset. Pass a known tempo with `--bpm 120` to override the estimate. Tempo sets effects timing for Drum Match and Clean Blend. Rap Focus records tempo for reference. All three use 0% global varispeed.
 
-Smart checks alignment in both channels near the beginning, middle and end. Use matched stereo 48 kHz WAVs, a separate mix, one lead vocal, one drum stem and any additional parts. Use at least two seconds of audio. Only a single extra silent frame at the end of a stem is accepted. Keep FFmpeg installed for full exports.
+Smart checks alignment in both channels near the beginning, middle and end. Use matched stereo 44.1, 48 or 96 kHz WAVs, a separate mix, one lead vocal, one drum stem and any additional parts. Use at least two seconds of audio. An extra silent end frame is accepted automatically. Review larger differences with [Smart Import](#smart-import). Keep FFmpeg installed for full exports.
 
 The suggestion uses drum and vocal attacks and relative bass and drum levels. It favors Clean Blend for sparse drums, Rap Focus for bass-led beats with frequent vocal attacks, and Drum Match for active drums. A short excerpt under 12 seconds defaults to Drum Match. Review the suggestion by ear. For tempo, the analysis compares the kick estimate to higher drum frequencies, the mix and a supporting instrument when available. Half-time counts, weak pulses and variable tempos may require a manual BPM. No external service or detector participates in the recommendation.
 
@@ -218,7 +253,7 @@ deai-master --input "Song.wav" --stems-dir "Song Stems" \
   --profile hiphop --fidelity rap --mode full --out-dir "Rap export"
 ```
 
-Use FFmpeg and aligned 48 kHz stereo WAVs at least two seconds long. Include exactly one lead vocal and one drum stem. A stem may end with one extra silent frame. Keep the original mix outside the stem folder. The renderer checks the sum of the stems near the beginning, middle and end. You can supply a known tempo with `--bpm` for the report.
+Use FFmpeg and aligned 44.1, 48 or 96 kHz stereo WAVs at least two seconds long. Include exactly one lead vocal and one drum stem. A stem may end with one extra silent frame. Keep the original mix outside the stem folder. The renderer checks the sum of the stems near the beginning, middle and end. You can supply a known tempo with `--bpm` for the report.
 
 Audition mode renders the whole song before cutting loudness-matched excerpts. Full mode writes a 24-bit WAV, a JSON report and listening excerpts. To process a folder, use `--input "Album"` and omit `--stems-dir`. Pair each mix with its own sibling folder, such as `Album/Song.wav` and `Album/Song Stems/`. The selected finish applies to every mix in that batch.
 
@@ -237,9 +272,9 @@ Leave room presets off, both cleanup stages on and the default seed in place. Ra
 | `--fidelity 73` | Use the same three-band blend when you prefer the kick without the extra correction. |
 | `--fidelity classic` | Keep the previous processing controls and profile speeds. |
 
-Both 84 and 73 use individual stems, transient protection, section tonal matching, source-aware treble, a 16% room return and 0% global varispeed. The frame count is unchanged. The small stereo-linked timing movements remain. Both use [automatic peak protection](#automatic-peak-protection) without a final limiter.
+Both 84 and 73 use individual stems, transient protection, section tonal matching, source-aware treble, a 16% room return and 0% global varispeed. The imported frame count is unchanged. The small stereo-linked timing movements remain. Both use [automatic peak protection](#automatic-peak-protection) without a final limiter.
 
-Use aligned **48 kHz stereo WAVs**, at least two seconds long with matching frame counts. One extra silent frame at the end of a stem is allowed. Put the mix outside the stem folder. Include one lead vocal and one drum stem. Check musical alignment and use the actual tempo. The main command estimates BPM if omitted.
+Use aligned **44.1, 48 or 96 kHz stereo WAVs**, at least two seconds long with matching lengths after import. One extra silent frame at the end of a stem is allowed. Put the mix outside the stem folder. Include one lead vocal and one drum stem. Check musical alignment and use the actual tempo. The main command estimates BPM if omitted.
 
 ```bash
 # Audition the default on a compatible Vocal Dance mix

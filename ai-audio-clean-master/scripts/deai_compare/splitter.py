@@ -120,6 +120,8 @@ def split(source, output, *, mode="detailed", other="clean", models_dir=None, of
             name.rename(stems / name.name)
         stats.update(beta=True, separation=mode, cleanupOther=selected,
                      fullSumPeakError=peak, sampleRate=SR, bitDepth=24)
+        from .smart_import import annotate
+        annotate(stats)
         report.write_text(json.dumps(stats, indent=2, allow_nan=False) + "\n", encoding="utf-8")
         folder = _publish(work, output, f"{source.stem}-Split-{mode.title()}")
     stems = folder / "stems"

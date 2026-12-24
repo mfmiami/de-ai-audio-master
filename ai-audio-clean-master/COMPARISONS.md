@@ -2,7 +2,7 @@
 
 For an offline preview, run `python3 scripts/clean_analog_master.py --input mix.wav --stems-dir "mix Stems" --mode preview --fidelity 84 --compare-with 73` from this folder. Open `Listen.html` beside the WAVs. Switch to `--mode full` to render both complete songs. Choose `--compare-with rap` to include Rap Focus. The numbered comparison tool below remains available for historical treatments.
 
-**Vocal Dance defaults to 84 with High Frequency Detail off in v2.14.1.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
+**Vocal Dance defaults to 84 with High Frequency Detail off in v2.15.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
 
 For Rap Focus, use the main command with `--profile hiphop --fidelity rap`. The numbered comparison command only covers Vocal Dance.
 
@@ -26,7 +26,13 @@ This writes `84.wav` and `84.json`. Add `--versions 73` for the alternative or `
 
 With the downloaded skill, run `python3 scripts/compare_vocal_dance.py` from its directory with the same arguments. From a repository checkout, `python -m experiments.v290` also works. These commands render whole tracks. The standard mastering command handles short A/B auditions.
 
-Supply a 48 kHz stereo WAV at least two seconds long. Put only the matching, time-aligned stereo stems in the stems directory. Each `.wav` must have the same rate and frame count as the mix. The runner checks dimensions. Listen for timing offsets yourself.
+Supply a stereo 44.1, 48 or 96 kHz WAV at least two seconds long. Put matching stems in a separate folder or ZIP. [Smart Import](./SKILL.md#smart-import) converts temporary copies to 48 kHz and checks timing. Listen for any drift across the song.
+
+```bash
+python3 scripts/compare_vocal_dance.py --input mix.wav --stems-zip "mix Stems.zip" --versions 73 84 --preflight
+```
+
+Use `--stem-role "01.wav=lead"` for an ambiguous label and repeat for other parts as needed. Review any corrections, then repeat the command without `--preflight` and include the actual `--bpm` and a new `--out-dir`. Use `--auto-align` to apply checked corrections on temporary copies.
 
 Use descriptive filenames with exactly one lead vocal and one drum stem, such as `Lead Vocals.wav` and `Drums.wav`. Versions 27 and 28 also need keys, synth and guitar. Version 29 needs bass and 30 needs percussion. Version 31 requires all those roles. Pass the actual track tempo in BPM. For 40, use `--backbeat-start` to specify an optional start time in seconds.
 
@@ -90,7 +96,7 @@ This optional finish follows the existing Drum Match preset. **Off** preserves i
 
 Both detail finishes blend the dry mix across sections, match drum decay to the interval before the next hit, and generate overtones from the music itself. They protect consonants and drum peaks, check mid and side power, and reduce the harmonic contribution if level or balance moves too far. The reported strength is the share of the optional harmonic treatment after those checks. It excludes the adaptive drum and room work. Natural Highs evaluates two room mixes and usually takes longer.
 
-Drum Match keeps a 16% wet-to-direct RMS ratio at summing, zero global varispeed, the original frame count and 48 kHz stereo 24-bit WAV output. Local timing changes remain stereo-linked. No new limiter is applied. Clean Blend and Rap Focus retain their own settings. Compare a chorus, a sparse verse and the drum tails at equal playback level.
+Drum Match keeps a 16% wet-to-direct RMS ratio at summing, zero global varispeed, the imported frame count and 48 kHz stereo 24-bit WAV output. Local timing changes remain stereo-linked. No new limiter is applied. Clean Blend and Rap Focus retain their own settings. Compare a chorus, a sparse verse and the drum tails at equal playback level.
 
 Use the full distribution with its companion modules and FFmpeg. The default is `--detail off`. For a manual override, use `--fidelity 84 --detail natural-highs` or `--fidelity 84 --detail vocal-air`. A request for extra detail requires aligned stereo stems, one lead and one drum stem and the stock Drum Match processing settings. Explicit incompatible choices stop with a message. Adaptive can leave detail off. The independent classic workflow remains available with detail off.
 

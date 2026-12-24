@@ -117,5 +117,7 @@ def master(source, output, stems, *, profile, varispeed, room, oversample, skip,
     result.update(mode=mode, bpm=session.bpm, varispeed_pct=0., no_limiter=True, oversample=8,
                   room_preset="off", lufs_backend="ffmpeg-ebur128",
                   elapsed_s=round(time.time() - started, 1))
+    from .smart_import import annotate
+    annotate(result)
     print(json.dumps(result, indent=2, allow_nan=False))
     return result

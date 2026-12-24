@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-DeAI Audio (v2.14.1): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+DeAI Audio (v2.15.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Classic processing runs locally with numpy, scipy and soundfile.
 The optional stereo splitter requires Node.js 22+ and caches verified model downloads.
@@ -77,6 +77,8 @@ metadata-free 320 kbps MP3 export:
 """
 
 import argparse
+from contextlib import nullcontext
+from importlib import import_module
 import glob
 import json
 import math
@@ -2853,22 +2855,31 @@ def process_track(
 
 
 def find_matching_stems_dir(wav_path):
-    """Auto-discover a sibling '<TrackName> Stems' folder for batch processing."""
+    """Prefer an adjacent stem folder, then a matching ZIP."""
     base = os.path.splitext(wav_path)[0]
     for suffix in (" Stems", "_Stems", " stems", "_stems"):
         cand = base + suffix
         if os.path.isdir(cand):
             return cand
+    for suffix in (" Stems.zip", "_Stems.zip", " stems.zip", "_stems.zip"):
+        if os.path.isfile(base + suffix):
+            return base + suffix
     return None
 
 
 def main():
     ap = argparse.ArgumentParser(
-        description="DeAI Audio (v2.14.1): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="DeAI Audio (v2.15.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.14.1")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.15.0")
     ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
-    ap.add_argument("--stems-dir", default=None, help="Optional folder of WAV stems (auto-matched in batch mode)")
+    runner = _fidelity_runner()
+    importer = import_module(".smart_import", runner.__package__) if runner else None
+    if importer:
+        importer.add_options(ap)
+    else:
+        ap.add_argument("--stems-dir", help="Optional folder of WAV stems")
+        ap.set_defaults(stems_zip=None, preflight=False, auto_align=False, stem_role=[])
     split_group = ap.add_argument_group("Stereo stem splitter (beta, Node.js 22+)")
     split_group.add_argument("--split-stems", nargs="?", const="detailed", choices=("detailed", "quick"),
                              help="Separate one WAV locally before cleanup. Downloads missing models once.")
@@ -2940,74 +2951,34 @@ def main():
         ap.error("Preview timing options require --mode preview")
     if (args.compare_with or args.dashboard) and args.mode == "audition":
         ap.error("Use --mode full or --mode preview for a listening dashboard")
+    if args.stems_zip:
+        args.stems_dir = args.stems_zip
+    if os.path.isdir(args.input) and (args.preflight or args.recommend_only or
+                                      (args.stems_dir and os.path.isfile(args.stems_dir))):
+        ap.error("Use one WAV with --preflight, --recommend-only or --stems-zip.")
+    if args.preflight and args.recommend_only:
+        ap.error("Choose either --preflight or --recommend-only.")
     if args.split_only or args.split_stems:
         if args.stems_dir or os.path.isdir(args.input):
             ap.error("Split one mix at a time. Omit --stems-dir to generate stems.")
         if args.split_only and (args.recommend_only or args.mode != "audition" or args.mp3 or args.also_float32):
             ap.error("Use --split-stems without --split-only to analyze or render.")
-        runner = _fidelity_runner()
-        if runner is None:
-            ap.error("Install the complete package or skill for stem splitting.")
-        try:
-            from importlib import import_module
-            splitter = import_module(".splitter", runner.__package__)
-            split = splitter.split(args.input, args.out_dir, mode=args.split_stems or "detailed",
-                                   other=args.split_other or "clean", models_dir=args.models_dir,
-                                   offline=args.offline)
-        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-            ap.error(str(exc))
-        if args.split_only:
-            print(json.dumps(split, indent=2, allow_nan=False))
-            return
-        args.stems_dir = split["stems_dir"]
-        if args.fidelity == "auto":
-            args.fidelity = {"auto": "smart", "vocal-dance": "84", "hiphop": "rap"}.get(args.profile, "auto")
     elif args.models_dir or args.split_other:
         ap.error("--models-dir and --split-other require --split-only or --split-stems")
-    if args.recommend_only:
-        if os.path.isdir(args.input):
-            ap.error("--recommend-only expects a single WAV and its stems.")
-        runner = _fidelity_runner()
-        if runner is None:
-            ap.error("Install the complete package to analyze stems.")
-        try:
-            from importlib import import_module
-            suggestion = import_module(".smart", runner.__package__).recommend(args.input, args.stems_dir)
-        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
-            ap.error(str(exc))
-        print(json.dumps(suggestion, indent=2, allow_nan=False))
-        return
 
     def run_one(wav_path, track_out, stems_dir):
+        job = argparse.Namespace(**vars(args))
+        job.input, job.out_dir, job.stems_dir = wav_path, track_out, stems_dir
         try:
-            process_track(
-                input_path=wav_path,
-                out_dir=track_out,
-                stems_dir=stems_dir,
-                target_stem=args.target_stem,
-                profile=args.profile,
-                varispeed_pct=args.varispeed_pct,
-                oversample=args.oversample,
-                bpm=args.bpm,
-                audition_ranges=args.audition_ranges,
-                mode=args.mode,
-                skip_stem_reamp=args.skip_stem_reamp,
-                skip_mix_cleanup=args.skip_mix_cleanup,
-                no_limiter=args.no_limiter,
-                section_tonal_matching=args.section_tonal_matching,
-                source_aware_treble=args.source_aware_treble,
-                individual_stems=args.individual_stems,
-                transient_protection=args.transient_protection,
-                room_preset=args.room_preset,
-                fidelity=args.fidelity, detail=args.detail,
-                preview_seconds=args.preview_seconds, preview_start=args.preview_start,
-                compare_with=args.compare_with, dashboard=args.dashboard,
-                also_float32=args.also_float32,
-                also_mp3=args.mp3,
-                force_python_lufs=args.python_lufs,
-                seed=args.seed,
-            )
-        except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError) as exc:
+            if not importer and stems_dir and os.path.isfile(stems_dir):
+                raise ValueError("Install the full package or skill to import ZIPs.")
+            context = importer.prepare(job) if importer else nullcontext((wav_path, stems_dir, None))
+            with context as (job.input, job.stems_dir, info):
+                if job.preflight:
+                    print(json.dumps(info, indent=2, allow_nan=False))
+                    return
+                _run_cli_job(ap, job, runner, importer)
+        except (ValueError, OSError, RuntimeError, sf.SoundFileError, subprocess.CalledProcessError) as exc:
             ap.error(str(exc))
 
     if os.path.isdir(args.input):
@@ -3024,6 +2995,57 @@ def main():
     else:
         run_one(args.input, args.out_dir, args.stems_dir)
 
+
+def _run_cli_job(ap, args, runner, importer):
+    if args.split_only or args.split_stems:
+        if runner is None:
+            ap.error("Install the complete package or skill for stem splitting.")
+        splitter = import_module(".splitter", runner.__package__)
+        split = splitter.split(args.input, args.out_dir, mode=args.split_stems or "detailed",
+                               other=args.split_other or "clean", models_dir=args.models_dir,
+                               offline=args.offline)
+        if args.split_only:
+            print(json.dumps(importer.annotate(split), indent=2, allow_nan=False))
+            return
+        args.stems_dir = split["stems_dir"]
+        if args.fidelity == "auto":
+            args.fidelity = {"auto": "smart", "vocal-dance": "84", "hiphop": "rap"}.get(args.profile, "auto")
+    if args.recommend_only:
+        if os.path.isdir(args.input):
+            ap.error("--recommend-only expects a single WAV and its stems.")
+        if runner is None:
+            ap.error("Install the complete package to analyze stems.")
+        suggestion = import_module(".smart", runner.__package__).recommend(args.input, args.stems_dir)
+        print(json.dumps(importer.annotate(suggestion), indent=2, allow_nan=False))
+        return
+
+    process_track(
+        input_path=args.input,
+        out_dir=args.out_dir,
+        stems_dir=args.stems_dir,
+        target_stem=args.target_stem,
+        profile=args.profile,
+        varispeed_pct=args.varispeed_pct,
+        oversample=args.oversample,
+        bpm=args.bpm,
+        audition_ranges=args.audition_ranges,
+        mode=args.mode,
+        skip_stem_reamp=args.skip_stem_reamp,
+        skip_mix_cleanup=args.skip_mix_cleanup,
+        no_limiter=args.no_limiter,
+        section_tonal_matching=args.section_tonal_matching,
+        source_aware_treble=args.source_aware_treble,
+        individual_stems=args.individual_stems,
+        transient_protection=args.transient_protection,
+        room_preset=args.room_preset,
+        fidelity=args.fidelity, detail=args.detail,
+        preview_seconds=args.preview_seconds, preview_start=args.preview_start,
+        compare_with=args.compare_with, dashboard=args.dashboard,
+        also_float32=args.also_float32,
+        also_mp3=args.mp3,
+        force_python_lufs=args.python_lufs,
+        seed=args.seed,
+    )
 
 
 if __name__ == "__main__":
