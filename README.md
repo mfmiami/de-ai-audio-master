@@ -12,6 +12,8 @@ Select **Load demo** to try the app without your own files. For your own song, c
 
 ## What's new
 
+**[v2.16.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.16.0)** brings [Smart Preview 2.0 and blind A/B listening](#smart-preview-and-ab-listening) to the CLI. Find passages where the vocal stands out, the beat hits hardest or the dynamics change. Review listening cues, hear what changed, [inspect the stems](#inspect-the-stems) and [reopen a project](#save-and-reopen-a-project) locally. The cleanup presets, default settings and audio processing are unchanged.
+
 **[v2.15.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.15.0)** brings [Smart Import](#smart-import) to the CLI. Check a folder or ZIP of stems, mix 44.1, 48 and 96 kHz WAVs, assign instrument roles and review timing corrections before rendering. A local estimate helps you choose between a short preview and a full render. The presets, automatic peak protection and default detail setting stay the same.
 
 **[v2.14.1](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.14.1)** brings [automatic peak protection](#automatic-peak-protection) to the CLI. If a loud mix stopped at the studio headroom check, rerun the same command. The CLI can now finish the export at a slightly lower level. No new flag is needed.
@@ -179,7 +181,51 @@ Open **Listen.html** in the folder printed by the command. Keep the WAVs beside 
 
 Omitting the mode with any listening option starts a preview. Existing commands without these options still default to `--mode audition`, which renders the full song before extracting listening pairs. Classic profiles and manual processing flags keep that original workflow. High Frequency Detail stays Off unless selected.
 
-**Before exporting**, check the full song with the chosen settings. The short preview can sound slightly different because timing and dynamics depend on material outside the selection. Preview WAVs are labeled separately. A new numbered folder preserves earlier takes on repeat runs. The listening page includes a reference copy and 24-bit processed WAVs, so allow space for up to three audio files plus any optional outputs.
+**Before exporting**, check the full song with the chosen settings. The short preview can sound slightly different because timing and dynamics depend on material outside the selection. Preview WAVs are labeled separately. A new numbered folder preserves earlier takes on repeat runs. The listening page includes a reference copy and 24-bit processed WAVs, so allow space for up to three audio files per passage plus any optional outputs.
+
+### Choose what to listen for
+
+```sh
+# Review the proposed passages in JSON before writing any audio.
+deai-master --input "mix.wav" --stems-dir "mix Stems" --preview-all --preflight
+
+# Compare two takes on every available passage and keep a local project.
+deai-master --input "mix.wav" --stems-dir "mix Stems" \
+  --preview-all --fidelity 84 --compare-with 73 --difference \
+  --save-project "mix-session.json" --save-preset "comparison.json" --out-dir "Listening"
+```
+
+Choose one passage with `--preview-focus vocals`, `energy` or `dynamics`. The selector scores half-second windows using the mix, lead and drums. `--preview-all` picks up to three distinct starts. Open **Listen.html** in the **mix-Previews** folder, then choose a passage. Some passages may overlap. When the requested focus is unavailable, the CLI labels the fallback **Suggested**. Use `--preview-start` on its own for an exact location.
+
+- **Blind A/B** lets you choose two tracks, including the original. Try one, three or five rounds. Listen to both sides at matched loudness before voting. The player randomizes the labels each round and reveals your choices at the end. Closing the test clears the votes.
+- **Listening recommendations** point to a timestamp and explain what to check by ear. The guide can say which take is closer to the original on a particular measurement. You decide which sounds better. The same cues appear in `takes[].listening_guide` in each passage’s **session.json**. The `song_seconds` value already includes the passage offset.
+- **Difference** is optional. Add `--difference` to write one extra stereo 24-bit WAV per take. Select a take and toggle **Difference** to hear the level-matched take minus the original, with extra headroom. Timing changes can leave audible music in the difference. These files are listening aids only. Export the regular take for delivery.
+
+### Save and reopen a project
+
+```sh
+# Check the saved inputs, then render the same pair as full songs.
+deai-master --project "mix-session.json" --preflight
+deai-master --project "mix-session.json" --mode full --out-dir "Final"
+
+# Reuse the settings with another mix and its own stems.
+deai-master --preset "comparison.json" --input "next.wav" --stems-dir "next Stems" \
+  --preview-focus vocals --out-dir "Listening"
+```
+
+Save during a single-song render. Use a new JSON filename for each save. **Projects** keep relative paths, file checksums, settings, role assignments and timing choices. Keep the original mix and stem folder or ZIP, including generated stems if you used the splitter. If they move, supply the new paths with `--input` and `--stems-dir` or `--stems-zip`. The CLI verifies the audio files before starting. Changed audio needs a new project.
+
+**Presets** leave out source paths, role assignments and manual start times. Review a saved BPM before using it with another song. Explicit command options override saved values. Both formats are local CLI recipes, separate from browser projects. They contain no audio and save no playback position or votes. You can also just reopen the existing **Listen.html** without rendering again.
+
+### Inspect the stems
+
+```sh
+deai-master --input "mix.wav" --stems-dir "mix Stems" --inspect-stems --out-dir "Checks"
+```
+
+Open **Inspect.html** in the new **mix-Inspection** folder. Solo or mute parts, listen in stereo or mono, and switch between the original and the stem sum. Review levels, possible clipping, silent parts and timing in **inspection.json**. Differences can come from mastering on the original mix. Even an exact sum can hide bleed between parts.
+
+You can substitute `--stems-zip "mix.zip"` or `--split-stems quick` for the stem folder. Inspection is a separate step and creates no master. The **monitor/** files contain local copies of the audio for offline playback. Allow about 0.51 MB per second for each stereo track, including the mix, or roughly 460 MB for a three-minute mix and four stems. Keep the inspection folder together and private. You can remove that folder after listening without affecting the sources.
 
 ### Reading the dashboard
 

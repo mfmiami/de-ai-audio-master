@@ -28,6 +28,9 @@ def page(title, original, takes, *, start_frame=0):
         tracks.append(dict(_track(take), name=f"{key} · {take['name']}", peak=peak,
                            lufs=metrics["lufs"], clips=metrics["clips"], quality=metrics["quality"],
                            gain=metrics.get("headroom", {}).get("gain_db")))
+        tracks[-1]["guide"] = take.get("listening_guide")
+        if take.get("difference"):
+            tracks[-1]["difference"] = _track(take["difference"])
     # Only attenuate playback. The original and all rendered WAVs are immutable.
     if (any((t["gain"] or 0.) < -.005 for t in tracks[1:]) and
             all(t["lufs"] is not None for t in tracks)):
@@ -87,6 +90,20 @@ tr>:first-child{width:38%}
 summary{cursor:pointer;color:var(--violet);font-size:.95rem}
 footer{padding-bottom:24px}
 @media(max-width:560px){th,td{font-size:.875rem}nav button{flex:auto;padding:8px}.row{gap:8px}header{padding:16px 0}}
+[hidden]{display:none!important}
+dialog{width:min(94%,540px);background:#191c30;border:1px solid var(--line);color:var(--ink);padding:22px;border-radius:18px}
+dialog::backdrop{background:#070914}
+select{max-width:100%;color:var(--ink);font:inherit;padding:9px;background:#101224;border:1px solid var(--line);border-radius:8px}
+dialog label{display:grid;gap:6px;margin:15px 0}
+dialog .row{margin-top:14px}
+#blindTime{width:100%;accent-color:var(--mint)}
+button:disabled{opacity:.5;cursor:default}
+#difference[aria-pressed=true],#deltaNote{color:#ffcf9d}
+#blindOpen{margin-left:auto}
+#guide{border-top:1px solid var(--line);margin:16px 0;padding-top:14px}
+#guide strong{color:var(--mint)}
+#guide button{margin-top:10px}
+@media(max-width:600px){#blindOpen{margin:0}dialog{padding:16px}}
 </style>
 </head>
 <body>
@@ -109,8 +126,10 @@ footer{padding-bottom:24px}
 </div>
 <div class="row">
 <button id="play">Play</button><output id="time" aria-live="off"></output>
-<button id="loop" aria-pressed="false">Loop</button><span id="range"></span>
+<button id="difference" aria-pressed="false" hidden>Difference</button>
+<button id="loop" aria-pressed="false">Loop</button><span id="range"></span><button id="blindOpen">Blind A/B</button>
 </div>
+<p id="deltaNote" hidden></p>
 <p id="notice" role="alert" hidden></p>
 <p id="matched" hidden>Playback levels matched for comparison. The WAVs keep their export levels.</p>
 <p id="hint"></p>
@@ -121,12 +140,28 @@ footer{padding-bottom:24px}
 <h2>Quality dashboard</h2>
 <p>Changes against the original. The highlighted column follows the selected take.</p>
 <table aria-label="Take measurements"></table>
+<div id="guide" hidden><strong id="focus"></strong><p id="advice"></p><div class="row" id="review"></div></div>
 <details><summary>How to read this</summary>
 <p>The table shows the 90th percentile of absolute changes. Markers show the largest signed change of at least 0.05 dB in each category. A dash means there was too little active signal. Use these values to choose where to listen.</p>
 <p>Drum impact measures the first 25 ms of each hit. Vocal detail measures 4–10 kHz energy during the first 25 ms of lead entries. Both use the full mix at times identified from the stems. Tonal balance compares upper frequencies with the body of the mix. Stereo width compares side energy with mid energy.</p>
 </details>
 </section>
 </main>
+<dialog id="blind" aria-labelledby="trial">
+<div class="row"><h2 id="trial">Blind A/B</h2><button id="closeBlind" style="margin-left:auto">Close</button></div>
+<div id="setup">
+<p>Choose two versions. Playback matches integrated loudness. The order is shuffled independently in each round.</p>
+<label>Versions<select id="pair"></select></label>
+<label>Rounds<select id="count"><option>1</option><option>3</option><option>5</option></select></label>
+<button id="begin">Start listening</button></div>
+<div id="trialBody" hidden>
+<p>Use 1, 2 or X to switch at the same position. Listen to both before voting.</p>
+<div class="row"><button id="sample1">Sample 1</button><button id="sample2">Sample 2</button><button id="listen">Pause</button></div>
+<div class="row"><input id="blindTime" aria-label="Position" type="range" step=".01" min="0"></div>
+<div class="row"><button id="vote1">Prefer 1</button><button id="vote2">Prefer 2</button><button id="tie">No preference</button></div>
+<p role="alert" id="trialNotice"></p></div>
+<div id="summary" hidden><p id="tally"></p><ol id="history"></ol><button id="again">Try again</button></div>
+</dialog>
 <footer><p id="keys"></p><p>Keep this page and its WAV files together for offline playback.</p></footer>
 <script id="data" type="application/json">@@DATA@@</script>
 <script>
@@ -174,10 +209,11 @@ seek.max = duration;
 let active = 1, inspected = 1, loop = null;
 function fail(i) {
   if(active!==i) return;
+  if($('blind').open){$('trialNotice').textContent='Audio unavailable. Keep all WAV files beside this page.';return}
   $('notice').textContent='Could not play '+tracks[i].name+'. Check the WAV file and your browser’s audio settings.';
   $('notice').hidden=false;
 }
-const audio = tracks.map((track,i)=>{
+function media(track,i){
   const player = new Audio();
   player.preload = 'metadata';
   player.volume = track.volume ?? 1;
@@ -192,7 +228,25 @@ const audio = tracks.map((track,i)=>{
     if(i===active && loop) {player.currentTime=loop[0];play()}
   };
   return player;
-});
+}
+const regular=tracks.map(media), audio=regular.slice();
+const residual=tracks.map((t,i)=>t.difference ? media(t.difference,i) : null);
+let difference=false;
+function delta(enabled){
+  const was=audio[active], pos=was.currentTime, running=!was.paused;
+  was.pause();
+  difference=enabled;
+  if(enabled&&!active)active=inspected;
+  for(let i=1;i<audio.length;i++)audio[i]=enabled?residual[i]:regular[i];
+  audio[active].currentTime=pos;
+  $('difference').setAttribute('aria-pressed',String(enabled));
+  $('deltaNote').hidden=!enabled;
+  $('matched').hidden=enabled||tracks[0].volume==null;
+  if(running)play();
+  draw();
+}
+$('difference').hidden=!residual.slice(1).every(Boolean);
+$('difference').onclick=()=>delta(!difference);
 const tabs = tracks.map((t,i)=>{
   const button=document.createElement('button');
   button.textContent=t.name;
@@ -225,6 +279,7 @@ function setLoop(at) {
   $('range').textContent=loop ? stamp(loop[0])+' – '+stamp(loop[1]) : '';
 }
 function choose(i) {
+  if(!i&&difference)delta(false);
   if(active===i) return;
   const prev=audio[active], resume=!prev.paused, time=prev.currentTime;
   prev.pause();
@@ -241,7 +296,10 @@ function draw() {
   const g=canvas.getContext('2d'), w=canvas.width, mid=canvas.height/2;
   g.clearRect(0,0,w,2*mid);
   g.fillStyle=['#94c6ff','#b398ff','#52e3cf'][active];
-  const peaks=tracks[active].peaks;
+  if(difference)g.fillStyle='#ffae81';
+  const peaks=difference?tracks[active].difference.peaks:tracks[active].peaks;
+  $('deltaNote').textContent=tracks[active].name+' minus original · Level matched with extra headroom. Timing and phase changes are audible too.';
+  advice();
   peaks.forEach((v,i)=>{
     const height=Math.max(1,mid*v);
     g.fillRect(w*i/peaks.length,mid-height,w/peaks.length+0.5,height*2);
@@ -292,6 +350,12 @@ $('loop').onclick=()=>setLoop(loop ? null : audio[active].currentTime);
 seek.oninput=()=>jump(Number(seek.value));
 document.addEventListener('keydown',e=>{
   if(e.ctrlKey || e.altKey || e.metaKey) return;
+  if($('blind').open){
+    if(!$('trialBody').hidden && !e.repeat && ['1','2','x','X'].includes(e.key)){
+      e.preventDefault();sample(e.key==='1'?0:e.key==='2'?1:1-selected);
+    }
+    return;
+  }
   const k=e.key.toLowerCase();
   if(k===' ' && e.target.tagName==='BUTTON') return;
   if(k===' ') toggle();
@@ -302,6 +366,108 @@ document.addEventListener('keydown',e=>{
   else return;
   e.preventDefault();
 });
+function advice(){
+  const guide=tracks[inspected].guide;
+  $('guide').hidden=!guide;
+  if(!guide)return;
+  const cue=guide.focus;
+  $('focus').textContent=guide.safety_warning?'Check output peaks':cue?cue.label+' · '+stamp(cue.time):'Listening guide';
+  $('advice').textContent=guide.safety_warning?'Review the peak and clip counts before using this version.':
+    cue?cue.tip+' This moment changes by '+db(cue.signed_db)+'.'+(cue.closer?' '+tracks[cue.closer==='peer'?3-inspected:inspected].name+' is closer to the original across this measure.':''):
+    'No reliable highlight. Compare by ear before choosing a take.';
+  $('review').replaceChildren();
+  if(!cue)return;
+  for(const i of (takes.length===1?[inspected]:[inspected,3-inspected])){
+    const btn=document.createElement('button');
+    btn.textContent='Hear '+(i===1?'A':'B')+' here';
+    btn.onclick=()=>{if(difference)delta(false);choose(i);setLoop(cue.time-2);play()};
+    $('review').append(btn);
+  }
+}
+const blind=$('blind'), pairs=[];
+for(let i=0;i<tracks.length;i++)for(let j=i+1;j<tracks.length;j++){
+  if([i,j].every(k=>Number.isFinite(tracks[k].lufs))){
+    $('pair').add(new Option(tracks[i].name+' vs '+tracks[j].name,String(pairs.length)));
+    pairs.push([i,j]);
+  }
+}
+$('blindOpen').disabled=!pairs.length;
+let prior, pair, order, votes, selected, heard, timer, bounds;
+function panel(which){
+  for(const k of ['setup','trialBody','summary'])$(k).hidden=k!==which;
+}
+function setup(){
+  panel('setup');$('trial').textContent='Blind A/B';
+  $('tally').textContent='';$('history').replaceChildren();
+  $('pair').focus();
+}
+$('blindOpen').onclick=()=>{
+  if(difference)delta(false);
+  audio[active].pause();
+  prior={id:active,pos:audio[active].currentTime,inspected};
+  bounds=loop||[0,duration];
+  $('pair').value=String(pairs.length-1);
+  blind.showModal();setup();
+};
+function sample(i){
+  selected=i;
+  choose(order[i]);play();
+  for(let k=0;k<2;k++)$('sample'+(k+1)).setAttribute('aria-pressed',String(i===k));
+}
+function round(){
+  order=pair.slice();
+  if(crypto.getRandomValues(new Uint8Array(1))[0]&1)order.reverse();
+  heard=[0,0];
+  for(const id of ['vote1','vote2','tie'])$(id).disabled=true;
+  $('trial').textContent='Round '+(votes.length+1)+' of '+$('count').value;
+  $('trialNotice').textContent='';
+  audio[active].currentTime=bounds[0];
+  sample(0);
+}
+$('begin').onclick=()=>{
+  pair=pairs[Number($('pair').value)];
+  const target=Math.min(...pair.map(i=>tracks[i].lufs));
+  for(const i of pair)audio[i].volume=10**((target-tracks[i].lufs)/20);
+  votes=[];panel('trialBody');
+  $('blindTime').min=bounds[0];$('blindTime').max=bounds[1];
+  round();$('sample1').focus();
+  timer=setInterval(()=>{
+    const a=audio[active];
+    if(!a.paused&&!a.seeking&&a.readyState>=2)heard[selected]++;
+    $('blindTime').value=a.currentTime;
+    $('listen').textContent=a.paused?'Play':'Pause';
+    if(heard.every(n=>n>=4))for(const id of ['vote1','vote2','tie'])$(id).disabled=false;
+  },100);
+};
+$('sample1').onclick=()=>sample(0);
+$('sample2').onclick=()=>sample(1);
+$('listen').onclick=toggle;
+$('blindTime').oninput=()=>{audio[active].currentTime=Number($('blindTime').value)};
+function restore(){
+  clearInterval(timer);audio[active].pause();
+  for(let i=0;i<audio.length;i++)audio[i].volume=tracks[i].volume??1;
+  active=prior.id;inspected=prior.inspected;
+  audio[active].currentTime=prior.pos;draw();
+}
+function vote(i){
+  if(heard.some(n=>n<4))return;
+  const choice=i<0?null:order[i];
+  votes.push(choice);
+  const li=document.createElement('li');
+  li.textContent='1 = '+tracks[order[0]].name+' · 2 = '+tracks[order[1]].name+' · '+(choice==null?'No preference':'Preferred '+(i+1));
+  $('history').append(li);
+  if(votes.length<Number($('count').value)){round();return}
+  restore();panel('summary');
+  $('trial').textContent='Listening results';
+  $('tally').textContent=pair.concat(null).map(k=>(k==null?'No preference':tracks[k].name)+' · '+votes.filter(v=>v===k).length).join(' / ');
+}
+$('vote1').onclick=()=>vote(0);
+$('vote2').onclick=()=>vote(1);
+$('tie').onclick=()=>vote(-1);
+$('again').onclick=setup;
+$('closeBlind').onclick=()=>blind.close();
+blind.onclose=()=>{restore();$('history').replaceChildren();$('tally').textContent='';votes=order=null};
+
 draw();
 tick();
 </script>

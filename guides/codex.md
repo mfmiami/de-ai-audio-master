@@ -65,9 +65,17 @@ Full render after listening:
 
 Drum Match, Clean Blend, Rap Focus and numbered comparisons handle loud peaks automatically. If the CLI lowers the export level, ask Codex for the source loudness, the adjusted target and the net gain change. Use `Listen.html` for a level-matched A/B comparison.
 
+### Compare focused passages and save your settings
+
+> Use `$ai-audio-clean-master` to check my mix and matching stems. Compare Drum Match and Clean Blend on the available vocal, energy and dynamics passages. Include difference monitoring, tell me where to listen and save a local CLI project. Give me the offline page so I can try Blind A/B.
+
+> Reopen that CLI project and check that the original files still match. Inspect the stems in stereo and mono and flag possible timing issues before a full export.
+
+Keep the original files with the project. The project JSON contains source references. The offline listening and inspection folders contain actual audio. See [Smart Preview and A/B listening](../README.md#smart-preview-and-ab-listening) for commands and storage estimates.
+
 ## 6. Use Rap Focus
 
-With v2.15.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned stereo WAVs with equal frame counts after import. Include one lead vocal stem and one drum stem.
+With v2.16.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned stereo WAVs with equal frame counts after import. Include one lead vocal stem and one drum stem.
 
 > Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
 
