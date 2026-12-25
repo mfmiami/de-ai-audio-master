@@ -50,6 +50,69 @@ def _suggest(source, tracks, total, seconds):
     return int(np.argmax(score)) * (SR // 2)
 
 
+FOCUSES = ("vocals", "energy", "dynamics")
+
+
+def _focus_points(music, lead, drums, width):
+    """Rank the same half-second activity windows as the browser."""
+    count = len(music)
+    if count < width + 8 or len(lead) != count or len(drums) != count:
+        return {}
+    candidates = []
+    for at in range(count - width + 1):
+        v = energy = body = loud = active = 0
+        quiet = 1.
+        for i in range(at, at + width):
+            m, l, d = music[i], lead[i], drums[i]
+            active += int(m > .12)
+            v += l * (1 - .55 * d) * min(1, m * 2)
+            energy += m * (.36 + .50 * d + .14 * l)
+            body += m
+            if i >= at + 3:
+                level = (m + music[i-1] + music[i-2] + music[i-3]) / 4
+                if level > .12:
+                    quiet = min(quiet, level)
+                loud = max(loud, level)
+        if active < width * .6:
+            continue
+        edge = .96 + .04 * min(1, at / 6, (count - width - at) / 6)
+        candidates.append((at, dict(vocals=v / width * edge, energy=energy / width * edge,
+                                     dynamics=(loud - quiet) * math.sqrt(body / width) * edge)))
+    picks = {}
+    for kind in FOCUSES:
+        best = max((scores[kind] for _, scores in candidates), default=0)
+        if best < (.045 if kind == "dynamics" else .05):
+            continue
+        score, choice = -math.inf, None
+        for at, scores in candidates:
+            distance = min([width] + [abs(at - p) for p in picks.values()])
+            if distance < 4 or scores[kind] < best * .6:
+                continue
+            rank = scores[kind] / best - .35 * (1 - distance / width) + (.42 if distance == width else 0)
+            if rank > score:
+                score, choice = rank, at
+        if choice is not None:
+            picks[kind] = choice
+    return picks
+
+
+def selections(source, stems, seconds=24, start=None, focus=None):
+    if not focus or focus == "suggested":
+        return [select(source, stems, seconds, start)]
+    if focus not in (*FOCUSES, "all") or seconds not in LENGTHS or start is not None:
+        raise ValueError("Choose one preview focus or a manual start, with 20, 24 or 30 seconds.")
+    n = _total(source)
+    tracks = render.Stems(stems, n, source)
+    picks = _focus_points(_energy(source, n), _energy(tracks.require("lead"), n),
+                          _energy(tracks.require("drums"), n), seconds * 2)
+    spans = [dict(_span(n, at * (SR // 2), seconds * SR), focus=kind)
+             for kind, at in picks.items() if focus in (kind, "all")]
+    if not spans:
+        # Don't label the default selection as a confidently identified focus.
+        spans = [dict(select(source, stems, seconds), focus="suggested", fallback_for=focus)]
+    return spans
+
+
 def _span(total, start, frames):
     start = max(0, min(start, total - frames))
     first = max(0, start - _CONTEXT)

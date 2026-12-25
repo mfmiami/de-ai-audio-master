@@ -258,6 +258,12 @@ def prepare(args):
         edits = report["corrections"]
         report["applied"] = bool(edits and args.auto_align and not args.preflight)
         report["ready"] = not report["issues"] and (not edits or report["applied"])
+        if (args.preflight and report["ready"] and paths and getattr(args, "mode", None) == "preview"
+                and not getattr(args, "split_stems", None)):
+            from . import preview
+            clips = preview.selections(mix, folder, getattr(args, "preview_seconds", None) or 24,
+                                       getattr(args, "preview_start", None), getattr(args, "preview_focus", None))
+            report["passages"] = clips
         if not args.preflight:
             if edits and not args.auto_align:
                 summary = ", ".join(c["name"] for c in edits)

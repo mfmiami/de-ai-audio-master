@@ -1,4 +1,5 @@
 """Smart Preview and A/B listening sessions for the main CLI and portable skill."""
+from html import escape
 import hashlib
 import json
 import math
@@ -9,7 +10,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import soundfile as sf
 
-from . import detail_choice, listen, mastering, preview, rap, render, smart
+from . import detail_choice, guidance, listen, mastering, preview, rap, render, smart
 from .common import SR, meter
 
 PRESETS = {"84": 84, "73": 73, "rap": 101}
@@ -81,7 +82,8 @@ def _preview_take(folder, label, session, version, clip):
 
 def _session(source, stems, bpm, suggestion, k, clip):
     if clip:
-        session = preview.session(source, stems, bpm, k, clip, suggestion)
+        span = {key: v for key, v in clip.items() if key not in ("focus", "fallback_for")}
+        session = preview.session(source, stems, bpm, k, span, suggestion)
     else:
         session = (rap.RapSession if k == 101 else render.Session)(source, stems, bpm)
     session.recommendation = suggestion
@@ -129,7 +131,7 @@ def _save_folder(stage, output, name):
 
 
 def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_with, seconds, start,
-        varispeed, oversample, python_lufs, seed, also_float32, also_mp3):
+        varispeed, oversample, python_lufs, seed, also_float32, also_mp3, focus=None, difference=False):
     source, output = Path(source), Path(output)
     problem = mastering._check_setup(source, stems, "auto", varispeed, "off", oversample,
                                      False, python_lufs, seed)
@@ -142,69 +144,151 @@ def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_
     suggestion = smart.recommend(source, stems)
     plans = _plans(fidelity, profile, detail, compare_with, suggestion)
     tempo = suggestion["bpm"] if bpm is None else bpm
-    clip = None
+    clips = [None]
     if mode == "preview":
-        clip = preview.select(source, stems, 24 if seconds is None else seconds, start)
+        clips = preview.selections(source, stems, 24 if seconds is None else seconds, start, focus)
         print("Smart Preview uses a short passage. Full-song processing can sound different.")
-    start_frame = clip["start"] if clip else 0
-    frames = clip["frames"] if clip else sf.info(source).frames
     if fidelity == "smart" or (fidelity == "auto" and profile == "auto"):
         print(f"Suggested {suggestion['preset']}. {suggestion['reason']}")
-    print(f"{start_frame / SR:g}–{(start_frame+frames) / SR:g} s · {tempo:g} BPM · 0% varispeed")
-    suffix = "Preview" if clip else "Full"
+    batch = focus == "all"
+    suffix = "Previews" if batch else "Preview" if mode == "preview" else "Full"
     with TemporaryDirectory(prefix=".deai-", dir=output) as tmp:
         stage = Path(tmp) / "results"
         stage.mkdir()
-        original = {"file": "Original" + ("-Preview" if clip else "") + ".wav"}
-        original["subtype"] = _copy_reference(source, stage / original["file"], start_frame, frames)
-        # A stock 84/73 pair can share its cached three-band render. Keep
-        # unrelated sessions sequential to release the first set of buffers.
-        share = ({p["version"] for p in plans} == {73, 84}
-                 and all(p["detail"]["mode"] == "off" for p in plans))
-        takes = []
-        session = None
-        for letter, plan in zip("AB", plans):
-            label = letter + "-" + plan["name"].replace(" · ", "-").replace(" ", "-")
-            print(f"{letter} · {plan['name']}", flush=True)
-            if plan["detail"]["requested"] == "adaptive":
-                print(f"Adaptive selected {plan['detail']['name']}. {plan['detail']['reason']}")
-            if session is None:
-                session = _session(source, stems, tempo, suggestion, plan["version"], clip)
-            if not takes:
-                original["metrics"] = session.original
-                if clip:
-                    offset = clip["start"] - clip["first"]
-                    original["metrics"] = meter(session.x[offset:offset + frames])
-            take = _render(stage, label, session, plan, clip, also_float32, also_mp3)
-            if not share or letter == "B":
-                session = None
-            stats = take["metrics"]
-            print(f"  {stats['lufs']:.2f} LUFS · {max(stats['dbtp'], stats['peak8']):.2f} dBTP · "
-                  f"{stats['clips']} clipped samples")
-            for h in stats["quality"]["highlights"]:
-                print(f"  {h['kind']} at {start_frame / SR + h['time']:.2f} s ({h['db']:+.2f} dB)")
-            takes.append(take)
-        report = dict(engine="2.15.0", mode=mode, sample_rate=SR, bit_depth=24,
-                      frames=frames, start_frame=start_frame, source_frames=sf.info(source).frames,
-                      bpm=tempo, varispeed_pct=0, original=original, recommendation=suggestion, takes=takes)
-        if clip:
-            report["preview"] = clip
-        from .smart_import import annotate
-        annotate(report)
-        (stage / "session.json").write_text(json.dumps(report, allow_nan=False, indent=2) + "\n",
-                                            encoding="utf-8")
-
-        def playable(item):
-            return dict(item, peaks=_peaks(stage / item["file"]))
-
-        page = listen.page(f"{source.stem} · {suffix}", playable(original),
-                           [playable(t) for t in takes], start_frame=start_frame)
-        (stage / "Listen.html").write_text(page, encoding="utf-8")
+        results = []
+        for clip in clips:
+            name = clip["focus"] if batch else ""
+            folder = stage / name
+            if batch:
+                folder.mkdir()
+            if clip and clip.get("fallback_for"):
+                print("No reliable focus for this length. Using one suggested passage.")
+            info = _one(source, folder, stems, mode, plans, tempo, suggestion, clip,
+                        also_float32, also_mp3, difference)
+            results.append((name, info))
+        if batch:
+            report = _index(stage, source, results)
+        else:
+            report = results[0][1]
         final = _save_folder(stage, output, f"{source.stem}-{suffix}")
+    for name, item in results:
+        for take in item["takes"]:
+            take["output_wav"] = str(final / name / take["file"])
+            print(take["output_wav"])
+            if "difference" in take:
+                print(f"Monitor only · {final / name / take['difference']['file']}")
     report["dashboard_path"] = str(final / "Listen.html")
     report["report_path"] = str(final / "session.json")
-    for take in takes:
-        take["output_wav"] = str(final / take["file"])
-        print(take["output_wav"])
     print(f"Listen locally at {report['dashboard_path']}\nSession report at {report['report_path']}")
+    return report
+
+
+def _index(stage, source, results):
+    sections, links = [], []
+    for name, info in results:
+        at = info["start_frame"] / SR
+        stop = at + info["frames"] / SR
+        sections.append(dict(focus=name, start_frame=info["start_frame"], frames=info["frames"],
+                             session=f"{name}/session.json", dashboard=f"{name}/Listen.html"))
+        links.append(f'<a href="{name}/Listen.html">{name.title()} · {at:g}–{stop:g} s</a>')
+    title = escape(source.stem)
+    html = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" '
+            'content="width=device-width,initial-scale=1"><title>Smart Preview · DeAI Audio</title>'
+            '<style>body{font:1rem system-ui;max-width:44rem;margin:10vh auto;padding:1rem;'
+            'background:#0c0f1d;color:#f6f4ff;overflow-wrap:anywhere}a{display:block;color:#79ebd7;'
+            'border-radius:16px;background:#1e2036;margin-top:1rem;padding:1.2rem}a:hover{color:white}'
+            '</style><body>DeAI Audio · Smart Preview<h1>'+title+'</h1>Choose a passage to compare.'
+            + ''.join(links) + '</body></html>')
+    (stage / "Listen.html").write_text(html, encoding="utf-8")
+    report = dict(engine="2.16.0", mode="preview", sample_rate=SR, passages=sections)
+    (stage / "session.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return report
+
+
+def _difference(stage, original, take, label):
+    """Attenuate to the quieter integrated level and reserve worst-case peak headroom."""
+    ref, out = original["metrics"], take["metrics"]
+    target = min(ref["lufs"], out["lufs"])
+    a, b = [10 ** ((target - m["lufs"]) / 20) for m in (ref, out)]
+    name = f"{label}-Difference.wav"
+    with sf.SoundFile(stage / original["file"]) as x, sf.SoundFile(stage / take["file"]) as y:
+        if len(x) != len(y) or y.channels != 2 or x.channels != 2 or x.samplerate != SR or y.samplerate != SR:
+            raise ValueError("Difference monitoring needs matching stereo audio.")
+        px, py = [max(float(np.abs(buf).max()) for buf in f.blocks(blocksize=SR)) for f in (x, y)]
+        headroom = .95 / max(1, a * px + b * py)
+        x.seek(0)
+        y.seek(0)
+        with sf.SoundFile(stage / name, "w", SR, 2, subtype="PCM_24") as dst:
+            for block in x.blocks(blocksize=SR):
+                dst.write((b * y.read(len(block)) - a * block) * headroom)
+    return dict(file=name, original_gain=-a * headroom, take_gain=b * headroom, monitor_only=True)
+
+
+def _one(source, stage, stems, mode, plans, tempo, suggestion, clip,
+         also_float32, also_mp3, difference):
+    start_frame = clip["start"] if clip else 0
+    frames = clip["frames"] if clip else sf.info(source).frames
+    print(f"{start_frame / SR:g}–{(start_frame+frames) / SR:g} s · {tempo:g} BPM · 0% varispeed")
+    suffix = "Preview" if clip else "Full"
+    original = {"file": "Original" + ("-Preview" if clip else "") + ".wav"}
+    original["subtype"] = _copy_reference(source, stage / original["file"], start_frame, frames)
+    # A stock 84/73 pair can share its cached three-band render. Keep
+    # unrelated sessions sequential to release the first set of buffers.
+    share = ({p["version"] for p in plans} == {73, 84}
+             and all(p["detail"]["mode"] == "off" for p in plans))
+    takes = []
+    session = None
+    for letter, plan in zip("AB", plans):
+        label = letter + "-" + plan["name"].replace(" · ", "-").replace(" ", "-")
+        print(f"{letter} · {plan['name']}", flush=True)
+        if plan["detail"]["requested"] == "adaptive":
+            print(f"Adaptive selected {plan['detail']['name']}. {plan['detail']['reason']}")
+        if session is None:
+            session = _session(source, stems, tempo, suggestion, plan["version"], clip)
+        if not takes:
+            original["metrics"] = session.original
+            if clip:
+                offset = clip["start"] - clip["first"]
+                original["metrics"] = meter(session.x[offset:offset + frames])
+        take = _render(stage, label, session, plan, clip, also_float32, also_mp3)
+        if not share or letter == "B":
+            session = None
+        stats = take["metrics"]
+        print(f"  {stats['lufs']:.2f} LUFS · {max(stats['dbtp'], stats['peak8']):.2f} dBTP · "
+              f"{stats['clips']} clipped samples")
+        for h in stats["quality"]["highlights"]:
+            print(f"  {h['kind']} at {start_frame / SR + h['time']:.2f} s ({h['db']:+.2f} dB)")
+        takes.append(take)
+    for i, take in enumerate(takes):
+        peer = takes[1-i]["metrics"] if len(takes) == 2 else None
+        guide = guidance.recommend(take["metrics"], peer, start_frame / SR)
+        take["listening_guide"] = guide
+        cue = guide["focus"]
+        if guide["safety_warning"]:
+            print("Check output peaks before using this take.")
+        if cue:
+            print(f"Review {'AB'[i]} · {cue['label']} at {cue['song_seconds']:g} s. {cue['tip']}")
+        if difference:
+            take["difference"] = _difference(stage, original, take, "AB"[i])
+    report = dict(engine="2.16.0", mode=mode, sample_rate=SR, bit_depth=24,
+                  frames=frames, start_frame=start_frame, source_frames=sf.info(source).frames,
+                  bpm=tempo, varispeed_pct=0, original=original, recommendation=suggestion, takes=takes)
+    if clip:
+        report["preview"] = clip
+    from .smart_import import annotate
+    annotate(report)
+    (stage / "session.json").write_text(json.dumps(report, allow_nan=False, indent=2) + "\n",
+                                        encoding="utf-8")
+
+    def playable(item):
+        record = dict(item, peaks=_peaks(stage / item["file"]))
+        if "difference" in item:
+            diff = item["difference"]
+            record["difference"] = dict(diff, peaks=_peaks(stage / diff["file"]))
+        return record
+
+    label = clip.get("focus", suffix).title() if clip else suffix
+    page = listen.page(f"{source.stem} · {label}", playable(original),
+                       [playable(t) for t in takes], start_frame=start_frame)
+    (stage / "Listen.html").write_text(page, encoding="utf-8")
     return report

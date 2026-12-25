@@ -2,7 +2,9 @@
 
 For an offline preview, run `python3 scripts/clean_analog_master.py --input mix.wav --stems-dir "mix Stems" --mode preview --fidelity 84 --compare-with 73` from this folder. Open `Listen.html` beside the WAVs. Switch to `--mode full` to render both complete songs. Choose `--compare-with rap` to include Rap Focus. The numbered comparison tool below remains available for historical treatments.
 
-**Vocal Dance defaults to 84 with High Frequency Detail off in v2.15.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
+For focused comparisons, replace `--mode preview` with `--preview-all` or `--preview-focus vocals`. Use **Blind A/B** on the listening page to compare takes without labels. Add `--difference` for separate monitoring WAVs. See [project recovery and inspection](./SKILL.md#focused-previews-recovery-and-inspection) for saving a session and checking individual parts.
+
+**Vocal Dance defaults to 84 with High Frequency Detail off in v2.16.0.** Select 73 for the same three-band blend without the final drum adjustment. All 43 numbered treatments remain available.
 
 For Rap Focus, use the main command with `--profile hiphop --fidelity rap`. The numbered comparison command only covers Vocal Dance.
 

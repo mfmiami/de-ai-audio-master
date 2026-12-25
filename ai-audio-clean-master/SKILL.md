@@ -2,11 +2,11 @@
 name: ai-audio-clean-master
 description: >-
   Clean and master local WAV mixes, split a stereo WAV into stems (beta) and use aligned stems. Use for audio cleanup,
-  Smart Import, ZIP stem checks, Smart Preview, A/B listening, waveform highlights, quality reports, Rap Focus
+  Smart Import, ZIP stem checks, focused Smart Preview, blind A/B listening, stem inspection, local project recovery, quality reports, Rap Focus
   for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.15.0"
-  short-description: Local WAV and ZIP import, stem splitting, Smart Preview and 24-bit cleanup
+  version: "2.16.0"
+  short-description: Local WAV cleanup, stem inspection, blind A/B and 24-bit export
 ---
 
 # DeAI Audio (`ai-audio-clean-master`)
@@ -64,6 +64,15 @@ python3 ./scripts/clean_analog_master.py --input "Song.wav" --stems-dir "Song St
 - Use `--mode full` explicitly for final outputs. Keep both settings for a requested pair or promote the preferred take to A. For example, if B was Vocal Air, render with `--fidelity 84 --detail vocal-air --mode full --dashboard`. Keep the same tempo and stems. A single full render needs `--dashboard` to include the player. Classic profiles use the existing audition or full modes.
 - Return the exact paths to `Listen.html`, `session.json` and the selected WAVs. Keep the listening folder together locally. It contains a copy of the reference passage or song. Listen to the highlighted changes in drum impact, vocal detail, tonal balance and stereo width. Switch with 1/2/3 or X and toggle the loop with L.
 - Report the actual source range. Add `start_frame / sample_rate` to each relative marker time in `takes[].metrics.quality.highlights`. The dashboard reports absolute changes at the 90th percentile. Highlight values are signed. Interpret them as listening cues. Check the full export before drawing conclusions.
+
+## Focused previews, recovery and inspection
+
+- Use `--preview-focus vocals`, `energy` or `dynamics` to check one type of passage. For up to three passages use `--preview-all` and return the top-level `Listen.html` index. Use `--preflight` to check the planned ranges first. Never combine a focus with a manual start. Report a suggested fallback when the song has too little suitable material.
+- Read each take’s `listening_guide`. For a cue use `song_seconds` directly. Explain what to listen for and flag insufficient evidence or unsafe peaks. A closer measurement does not establish a preference. For a blind comparison, ask the listener to open **Blind A/B** and choose one, three or five rounds. Only report votes the listener provides.
+- For a request to hear what changed, add `--difference`. This writes an attenuated, loudness-matched difference WAV per take. Keep these listening files separate from deliverables. Timing differences can leave music audible.
+- For a reusable project, add `--save-project "Song.json"` to the single-song render. Use a new filename. Keep the mix, matching folder or ZIP and any generated stems. Run `--project "Song.json" --preflight` before reopening. Relink moved files with `--input` and `--stems-dir` or `--stems-zip`. If the checksums change, start a new project. Use `--mode full` to promote a preview to a full render.
+- Use `--save-preset` and `--preset` for settings across songs. Recheck BPM. CLI projects and presets are local JSON recipes without embedded audio. They are separate from browser projects. Keep source references private.
+- For isolated listening, use `--inspect-stems` with one mix and its stems as a separate step. Return the paths to `Inspect.html` and `inspection.json`. Check solo, mute, stereo, mono, levels, timing and the stem sum. Allow about 0.51 MB per second per stereo track, including the mix. The adjacent `monitor` folder contains audio copies. Keep it private and attached to the page.
 
 ## Smart recommendations and High Frequency Detail
 

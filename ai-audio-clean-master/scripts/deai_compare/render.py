@@ -378,6 +378,9 @@ class Session:
             metadata["detail"] = self.detail
         from .smart_import import annotate
         annotate(metadata)
+        if "quality" in stats:
+            from .guidance import recommend
+            metadata["listening_guide"] = recommend(stats)
         metadata.update(self.finish_details(k))
         payload = json.dumps(metadata, allow_nan=False, indent=2) + "\n"
         _write_pair(wav, report, raw, payload)

@@ -8,7 +8,7 @@
 # ]
 # ///
 """
-DeAI Audio (v2.15.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
+DeAI Audio (v2.16.0): Standalone Time-Domain Cleanup & Linear-Phase Mastering CLI.
 
 Classic processing runs locally with numpy, scipy and soundfile.
 The optional stereo splitter requires Node.js 22+ and caches verified model downloads.
@@ -77,6 +77,7 @@ metadata-free 320 kbps MP3 export:
 """
 
 import argparse
+import sys
 from contextlib import nullcontext
 from importlib import import_module
 import glob
@@ -2489,6 +2490,8 @@ def process_track(
     preview_start=None,
     compare_with=None,
     dashboard=False,
+    preview_focus=None,
+    difference=False,
 ):
     """Core standalone processing entry point usable from CLI, batch mode, or local web UI."""
     os.makedirs(out_dir, exist_ok=True)
@@ -2503,9 +2506,9 @@ def process_track(
               or skip_stem_reamp or skip_mix_cleanup)
     if detail not in ("off", "adaptive", "vocal-air", "natural-highs"):
         raise ValueError("Unknown high frequency detail mode")
-    if mode != "preview" and (preview_start is not None or preview_seconds is not None):
+    if mode != "preview" and (preview_start is not None or preview_seconds is not None or preview_focus):
         raise ValueError("--preview-start and --preview-seconds require --mode preview")
-    if mode == "preview" or compare_with is not None or dashboard:
+    if mode == "preview" or compare_with is not None or dashboard or difference:
         if mode not in ("preview", "full"):
             raise ValueError("Use --mode preview or --mode full for a listening dashboard")
         if (manual or fidelity == "classic" or target_stem != "auto"
@@ -2520,7 +2523,7 @@ def process_track(
         return import_module(".listening", runner.__package__).run(
             input_path, out_dir, stems_dir, mode=mode, fidelity=fidelity, profile=profile,
             detail=detail, bpm=bpm, compare_with=compare_with, seconds=preview_seconds,
-            start=preview_start, varispeed=varispeed_pct, oversample=oversample,
+            start=preview_start, focus=preview_focus, difference=difference, varispeed=varispeed_pct, oversample=oversample,
             python_lufs=force_python_lufs, seed=seed, also_float32=also_float32,
             also_mp3=also_mp3)
     if detail != "off":
@@ -2869,14 +2872,16 @@ def find_matching_stems_dir(wav_path):
 
 def main():
     ap = argparse.ArgumentParser(
-        description="DeAI Audio (v2.15.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
+        description="DeAI Audio (v2.16.0): Standalone Audio Cleanup & Linear-Phase Mastering CLI"
     )
-    ap.add_argument("--version", action="version", version="%(prog)s 2.15.0")
-    ap.add_argument("--input", required=True, help="Path to original stereo WAV or a folder of WAVs (batch mode)")
+    ap.add_argument("--version", action="version", version="%(prog)s 2.16.0")
+    ap.add_argument("--input", help="Path to original stereo WAV or a folder of WAVs (batch mode)")
     runner = _fidelity_runner()
     importer = import_module(".smart_import", runner.__package__) if runner else None
+    projects = import_module(".projects", runner.__package__) if runner else None
     if importer:
         importer.add_options(ap)
+        projects.add_options(ap)
     else:
         ap.add_argument("--stems-dir", help="Optional folder of WAV stems")
         ap.set_defaults(stems_zip=None, preflight=False, auto_align=False, stem_role=[])
@@ -2910,6 +2915,15 @@ def main():
                     help="Smart Preview length in seconds (default: 24)")
     ap.add_argument("--preview-start", type=float, metavar="SECONDS",
                     help="Start Smart Preview here instead of choosing a passage automatically")
+    focus = ap.add_mutually_exclusive_group()
+    focus.add_argument("--preview-focus", choices=("suggested", "vocals", "energy", "dynamics", "all"),
+                       help="Focus a Smart Preview on vocal detail, energy or dynamics. All renders available focuses.")
+    focus.add_argument("--preview-all", action="store_const", const="all", dest="preview_focus",
+                       help="Prepare all available focused previews and an offline index")
+    ap.add_argument("--difference", action="store_true",
+                    help="Include level-matched difference WAVs for monitoring in Listen.html")
+    ap.add_argument("--inspect-stems", action="store_true",
+                    help="Inspect the mix, stem sum and individual parts offline, then stop")
     ap.add_argument("--compare-with", choices=("84", "73", "rap", "adaptive", "natural-highs", "vocal-air"),
                     help="Add take B to a preview or full render. Detail options select Drum Match. "
                          "Defaults to preview when --mode is omitted.")
@@ -2942,8 +2956,27 @@ def main():
     ap.add_argument("--mp3", action="store_true", help="Also encode a metadata-free 320 kbps MP3 in full mode (requires ffmpeg)")
     ap.add_argument("--python-lufs", action="store_true", help="Use built-in pure-Python BS.1770-4 loudness instead of ffmpeg")
     ap.add_argument("--seed", type=int, default=2026, help="Random seed")
-    args = ap.parse_args()
-    preview_options = args.preview_seconds is not None or args.preview_start is not None
+    try:
+        args = projects.parse(ap, sys.argv[1:]) if projects else ap.parse_args()
+        if not args.input:
+            ap.error("Supply --input or --project.")
+        if projects:
+            projects.check_save(args)
+    except (ValueError, OSError, OverflowError) as exc:
+        ap.error(str(exc))
+    if args.preview_focus and args.preview_start is not None:
+        ap.error("Choose a focus or a manual start, not both.")
+    preview_options = args.preview_seconds is not None or args.preview_start is not None or args.preview_focus
+    if args.difference:
+        args.dashboard = True
+    if args.inspect_stems:
+        if (not importer or args.split_only or args.preflight or args.recommend_only or args.mode
+                or args.dashboard or args.compare_with or preview_options or args.mp3 or args.also_float32
+                or os.path.isdir(args.input)):
+            ap.error("Use --inspect-stems by itself with one WAV and matching stems or --split-stems.")
+        if not (args.stems_dir or args.stems_zip or args.split_stems):
+            ap.error("Supply matching stems or --split-stems to inspect.")
+        args.dashboard = True
     args.mode = args.mode or ("preview" if preview_options or args.compare_with or args.dashboard else "audition")
     if args.recommend_only and (args.mode == "preview" or args.compare_with or args.dashboard or preview_options):
         ap.error("--recommend-only cannot render a preview or comparison")
@@ -2978,6 +3011,9 @@ def main():
                     print(json.dumps(info, indent=2, allow_nan=False))
                     return
                 _run_cli_job(ap, job, runner, importer)
+                if projects and (args.save_project or args.save_preset):
+                    parts = job.stems_dir if job.split_stems else stems_dir
+                    projects.save(job, wav_path, parts, info)
         except (ValueError, OSError, RuntimeError, sf.SoundFileError, subprocess.CalledProcessError) as exc:
             ap.error(str(exc))
 
@@ -3010,6 +3046,10 @@ def _run_cli_job(ap, args, runner, importer):
         args.stems_dir = split["stems_dir"]
         if args.fidelity == "auto":
             args.fidelity = {"auto": "smart", "vocal-dance": "84", "hiphop": "rap"}.get(args.profile, "auto")
+    if args.inspect_stems:
+        inspector = import_module(".inspection", runner.__package__)
+        inspector.inspect(args.input, args.stems_dir, args.out_dir)
+        return
     if args.recommend_only:
         if os.path.isdir(args.input):
             ap.error("--recommend-only expects a single WAV and its stems.")
@@ -3041,6 +3081,7 @@ def _run_cli_job(ap, args, runner, importer):
         fidelity=args.fidelity, detail=args.detail,
         preview_seconds=args.preview_seconds, preview_start=args.preview_start,
         compare_with=args.compare_with, dashboard=args.dashboard,
+        preview_focus=args.preview_focus, difference=args.difference,
         also_float32=args.also_float32,
         also_mp3=args.mp3,
         force_python_lufs=args.python_lufs,

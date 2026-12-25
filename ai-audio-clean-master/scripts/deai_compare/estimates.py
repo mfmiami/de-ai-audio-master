@@ -41,11 +41,12 @@ def estimate(seconds, stems, args):
         stems = 4
     if not only and not getattr(args, "recommend_only", False):
         preview = getattr(args, "mode", None) == "preview"
+        passages = 3 if preview and getattr(args, "preview_focus", None) == "all" else 1
         duration = min(seconds, (getattr(args, "preview_seconds", None) or 24) + 6) if preview else seconds
         takes = len(set(getattr(args, "versions", []))) or (2 if getattr(args, "compare_with", None) else 1)
         extra = 1.5 if getattr(args, "detail", "off") != "off" else 1.
         add("preview" if preview else "render",
-            (2 + duration * (.23 + .015 * stems)) * takes * extra,
+            (2 + duration * (.23 + .015 * stems)) * takes * extra * passages,
             .35 + duration * (.0075 + .00018 * stems + .0006 * (takes - 1)))
     ram_est = max((s["working_gb"] for s in steps), default=0.)
     cautious = limited or ram_est > (ram or 8) * .45

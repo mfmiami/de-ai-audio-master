@@ -176,6 +176,8 @@ def _full(session, version, directory, label, also_float32, also_mp3):
                   orig_lra=session.original["lra"], proc_lra=stats["lra"],
                   orig_tp_dbtp=session.original["dbtp"], proc_tp_dbtp=max(stats["dbtp"], stats["peak8"]),
                   any_nan_or_inf=False, qa=stats["spectral_qa"], metrics=stats)
+    if "listening_guide" in meta:
+        result["listening_guide"] = meta["listening_guide"]
     if "headroom" in stats:
         result.update(headroom=stats["headroom"], target_lufs=stats["headroom"]["target_lufs"])
     return result
