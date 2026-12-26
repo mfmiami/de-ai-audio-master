@@ -2,11 +2,12 @@
 name: ai-audio-clean-master
 description: >-
   Clean and master local WAV mixes, split a stereo WAV into stems (beta) and use aligned stems. Use for audio cleanup,
-  Smart Import, ZIP stem checks, focused Smart Preview, blind A/B listening, stem inspection, local project recovery, quality reports, Rap Focus
+  Smart Import, ZIP stem checks, Smart Preview, blind A/B, Smart Preset Shootout, playback simulation, preview-to-final checks,
+  stem inspection, local project recovery, quality reports, Rap Focus
   for rap and hip-hop, Vocal Dance comparisons and verified 24-bit WAV exports.
 metadata:
-  version: "2.16.0"
-  short-description: Local WAV cleanup, stem inspection, blind A/B and 24-bit export
+  version: "2.17.0"
+  short-description: Local WAV cleanup, blind shootouts and verified 24-bit exports
 ---
 
 # DeAI Audio (`ai-audio-clean-master`)
@@ -59,11 +60,19 @@ python3 ./scripts/clean_analog_master.py --input "Song.wav" --stems-dir "Song St
 ```
 
 - Choose 20, 24 (default) or 30 seconds with `--preview-seconds`. Use `--preview-start` in seconds for a requested passage. Otherwise the selection follows mix, vocal and drum activity. Check source alignment and the suggested BPM first. A preview uses short context and can differ from the full song.
-- Listening sessions use smart selection if both profile and fidelity are Auto. With Auto fidelity, the Vocal Dance profile uses 84 and the Hip-Hop profile uses Rap Focus. Omitting the mode with a listening option makes a preview.
+- Listening sessions use smart selection if both profile and fidelity are Auto. With Auto fidelity, the Vocal Dance profile uses 84 and the Hip-Hop profile uses Rap Focus. Omitting the mode with a listening option makes a preview except for `--check-preview`, which implies full mode.
 - For A choose `--fidelity 84` (Drum Match), `73` (Clean Blend), `rap` (Rap Focus) or `smart`. For B use `--compare-with 84`, `73`, `rap`, `adaptive`, `natural-highs` or `vocal-air`. The last three apply to Drum Match. Keep detail off unless requested. If the choices resolve identically, explain why and select a distinct requested alternative.
-- Use `--mode full` explicitly for final outputs. Keep both settings for a requested pair or promote the preferred take to A. For example, if B was Vocal Air, render with `--fidelity 84 --detail vocal-air --mode full --dashboard`. Keep the same tempo and stems. A single full render needs `--dashboard` to include the player. Classic profiles use the existing audition or full modes.
+- Use `--mode full` explicitly for final outputs. Keep both settings for a requested pair or promote the preferred take to A. For example, if B was Vocal Air, render with `--fidelity 84 --detail vocal-air --mode full --dashboard`. Keep the same tempo and stems. A single full render needs `--dashboard` or `--check-preview` to include the player. Classic profiles use the existing audition or full modes.
 - Return the exact paths to `Listen.html`, `session.json` and the selected WAVs. Keep the listening folder together locally. It contains a copy of the reference passage or song. Listen to the highlighted changes in drum impact, vocal detail, tonal balance and stereo width. Switch with 1/2/3 or X and toggle the loop with L.
 - Report the actual source range. Add `start_frame / sample_rate` to each relative marker time in `takes[].metrics.quality.highlights`. The dashboard reports absolute changes at the 90th percentile. Highlight values are signed. Interpret them as listening cues. Check the full export before drawing conclusions.
+
+## Smart Preset Shootout and preview checks
+
+- For a three-preset comparison, use `--shootout --preflight` with one mix and its matching stems. Then use `--shootout --save-project "Song-project.json" --out-dir "Listening"` with the same inputs and a new project name. Choose up to three focuses automatically, or use one `--preview-focus` or `--preview-start`. Each passage gets Drum Match (84), Clean Blend (73) and Rap Focus (rap) at the same BPM, zero global varispeed and detail off. Omit profile, fidelity, detail, pair and difference options for this step.
+- Return the actual shootout `Listen.html` path. Ask the listener to compare all three samples at matched loudness with 1, 2 and 3, then vote or choose No preference. The player shuffles each passage and reveals the preset names at the end. Votes are local to the tab. Never invent votes or treat the tie-break measurements as a listening preference. Use the listener’s chosen preset for the full render.
+- Playback modes are Studio, Smartphone, Car, Small speakers, Mono and Low volume. They affect monitoring only. If prompted, select the listening folder or its WAVs together in the browser. Use Studio to hear unfiltered stereo.
+- For a verified export, use the chosen preset, original BPM and exactly the same prepared stems. For example, run `--project "Song-project.json" --mode full --fidelity 73 --check-preview "Listening/Song-Shootout" --out-dir "Final"`. Check the pairing with `--preflight` first. Use the actual preview directory or its `session.json`. Single and focused CLI v2.17.0 previews also work. For earlier sessions, recreate matching previews before requesting a check. Preserve all previous renders.
+- Return the full 24-bit WAV and paths to `Listen.html`, `Review/Check.html` and `session.json`. Keep the short `Review/` copies separate from deliverables. Read `preview_check.comparisons`. Report final minus preview loudness and level-matched changes in drum impact, vocal detail and stereo width. Review changes of 0.5 LU, 1 dB, 1 dB and 1.5 dB respectively. Report limited readings as unavailable. Use `cues[].song_seconds` without adding the offset again. The checks guide listening and never adjust the export.
 
 ## Focused previews, recovery and inspection
 

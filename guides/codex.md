@@ -65,6 +65,14 @@ Full render after listening:
 
 Drum Match, Clean Blend, Rap Focus and numbered comparisons handle loud peaks automatically. If the CLI lowers the export level, ask Codex for the source loudness, the adjusted target and the net gain change. Use `Listen.html` for a level-matched A/B comparison.
 
+### Pick a preset blind and check the final WAV
+
+> Use `$ai-audio-clean-master` to run Smart Preset Shootout on Song.wav and Song Stems. Check the inputs first, save a local project and give me the listening page. I’ll try Smartphone and Mono and tell you my choice.
+
+> I picked Clean Blend. Reopen the project, render the full 24-bit WAV and check it against the shootout previews. Tell me which moments to listen to and give me the comparison page.
+
+The [shootout](../README.md#smart-preset-shootout) keeps votes in the listening tab. Tell Codex your choice. Playback simulation leaves the WAVs unchanged. If prompted, select the WAVs beside the page together. The [preview check](../README.md#check-a-preview-against-the-full-export) uses the same frames from both printed WAVs. Keep the full WAV for delivery.
+
 ### Compare focused passages and save your settings
 
 > Use `$ai-audio-clean-master` to check my mix and matching stems. Compare Drum Match and Clean Blend on the available vocal, energy and dynamics passages. Include difference monitoring, tell me where to listen and save a local CLI project. Give me the offline page so I can try Blind A/B.
@@ -75,7 +83,7 @@ Keep the original files with the project. The project JSON contains source refer
 
 ## 6. Use Rap Focus
 
-With v2.16.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned stereo WAVs with equal frame counts after import. Include one lead vocal stem and one drum stem.
+With v2.17.0 installed, ask for Rap Focus explicitly to use `--profile hiphop --fidelity rap`. Choosing the hip-hop profile alone keeps classic processing. Rap Focus needs FFmpeg and aligned stereo WAVs with equal frame counts after import. Include one lead vocal stem and one drum stem.
 
 > Use `$ai-audio-clean-master` to audition Rap Focus on `~/Downloads/Song.wav` with `~/Downloads/Song Stems`. Keep the original duration and compare the lead vocal, kick and hi-hats in stereo and mono.
 

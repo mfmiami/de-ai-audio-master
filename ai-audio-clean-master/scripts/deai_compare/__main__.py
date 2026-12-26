@@ -1,4 +1,4 @@
-"""Render v2.16.0 Vocal Dance comparisons as full-length 24-bit WAVs and JSON reports."""
+"""Render v2.17.0 Vocal Dance comparisons as full-length 24-bit WAVs and JSON reports."""
 import argparse
 import json
 from pathlib import Path
@@ -30,7 +30,7 @@ def _print_comparison(results):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", action="version", version="%(prog)s 2.16.0")
+    parser.add_argument("--version", action="version", version="%(prog)s 2.17.0")
     parser.add_argument("--input", type=Path, required=True, help="44.1, 48 or 96 kHz stereo source WAV")
     smart_import.add_options(parser, required=True)
     parser.add_argument("--out-dir", type=Path)

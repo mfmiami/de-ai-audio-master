@@ -3,6 +3,8 @@ from html import escape
 import json
 from urllib.parse import quote
 
+from . import player
+
 
 def _track(record):
     # Keep media beside the HTML. A filename can contain URL delimiters, Unicode
@@ -11,10 +13,10 @@ def _track(record):
     if ("\\" in name or any(p in ("", ".", "..") for p in name.split("/"))
             or not name.lower().endswith(".wav")):
         raise ValueError("Use a relative WAV path within the listening folder.")
-    return {"url": "./" + quote(name), "peaks": record["peaks"]}
+    return {"url": "./" + quote(name), "peaks": record["peaks"], "sha256": record.get("sha256")}
 
 
-def page(title, original, takes, *, start_frame=0):
+def page(title, original, takes, *, start_frame=0, checked=False):
     """Make a self-contained page referencing one original and one or two local WAVs."""
     if not 1 <= len(takes) <= 2 or start_frame < 0:
         raise ValueError("Expected one or two takes and a nonnegative starting frame.")
@@ -40,7 +42,8 @@ def page(title, original, takes, *, start_frame=0):
     data = json.dumps(dict(tracks=tracks, start=start_frame / 48000, duration=frames / 48000),
                       separators=(",", ":"), allow_nan=False)
     # The HTML parser recognizes closing script tags even in JSON strings.
-    head, body = _PAGE.split("@@DATA@@")
+    link = '<p><a href="Review/Check.html">Compare previews with the full export →</a></p>' if checked else ""
+    head, body = player.embed(_PAGE).replace("@@CHECK@@", link).split("@@DATA@@")
     return head.replace("@@TITLE@@", escape(str(title))) + data.replace("<", r"\u003c") + body
 
 
@@ -49,9 +52,11 @@ _PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>@@TITLE@@ · DeAI Audio</title>
 <style>
+@@MODE_STYLE@@
+a{color:var(--mint)}
 *{box-sizing:border-box}
 :root{color-scheme:dark;--ink:#f7f7ff;--muted:#b4bad1;--line:#30334a;--mint:#67e6cd;--violet:#b9a1ff}
 body{margin:0 auto;width:min(1024px,93%);min-height:100vh;background:radial-gradient(ellipse at 75% 0,#21193b,transparent 56%),#080b14;color:var(--ink);font:1rem/1.48 system-ui,sans-serif}
@@ -116,6 +121,7 @@ button:disabled{opacity:.5;cursor:default}
 <main>
 <h1>@@TITLE@@</h1>
 <p id="span"></p>
+@@CHECK@@
 <section aria-label="Compare audio">
 <nav aria-label="Listen to"></nav>
 <div id="wave">
@@ -129,6 +135,7 @@ button:disabled{opacity:.5;cursor:default}
 <button id="difference" aria-pressed="false" hidden>Difference</button>
 <button id="loop" aria-pressed="false">Loop</button><span id="range"></span><button id="blindOpen">Blind A/B</button>
 </div>
+@@MODES@@
 <p id="deltaNote" hidden></p>
 <p id="notice" role="alert" hidden></p>
 <p id="matched" hidden>Playback levels matched for comparison. The WAVs keep their export levels.</p>
@@ -159,13 +166,14 @@ button:disabled{opacity:.5;cursor:default}
 <div class="row"><button id="sample1">Sample 1</button><button id="sample2">Sample 2</button><button id="listen">Pause</button></div>
 <div class="row"><input id="blindTime" aria-label="Position" type="range" step=".01" min="0"></div>
 <div class="row"><button id="vote1">Prefer 1</button><button id="vote2">Prefer 2</button><button id="tie">No preference</button></div>
-<p role="alert" id="trialNotice"></p></div>
+<p role="alert" id="trialNotice"></p>@@MODES@@</div>
 <div id="summary" hidden><p id="tally"></p><ol id="history"></ol><button id="again">Try again</button></div>
 </dialog>
 <footer><p id="keys"></p><p>Keep this page and its WAV files together for offline playback.</p></footer>
 <script id="data" type="application/json">@@DATA@@</script>
 <script>
 'use strict';
+@@PLAYBACK@@
 const $ = id => document.getElementById(id);
 const {tracks,start,duration} = JSON.parse($('data').textContent);
 const takes = tracks.slice(1);
@@ -231,6 +239,9 @@ function media(track,i){
 }
 const regular=tracks.map(media), audio=regular.slice();
 const residual=tracks.map((t,i)=>t.difference ? media(t.difference,i) : null);
+const resumeMonitor=linkPlayback(tracks.flatMap((track,i)=>[
+  {track,audio:regular[i]}, ...(residual[i]?[{track:track.difference,audio:residual[i]}]:[])
+]));
 let difference=false;
 function delta(enabled){
   const was=audio[active], pos=was.currentTime, running=!was.paused;
@@ -255,6 +266,7 @@ const tabs = tracks.map((t,i)=>{
   return button;
 });
 function play() {
+  resumeMonitor();
   const i=active;
   $('notice').hidden=true;
   audio[i].play().catch(err=>{if(err.name!=='AbortError') fail(i)});
@@ -349,7 +361,7 @@ $('play').onclick=toggle;
 $('loop').onclick=()=>setLoop(loop ? null : audio[active].currentTime);
 seek.oninput=()=>jump(Number(seek.value));
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey || e.altKey || e.metaKey) return;
+  if(e.ctrlKey || e.altKey || e.metaKey || e.target.tagName==='SELECT' || e.target.type==='file') return;
   if($('blind').open){
     if(!$('trialBody').hidden && !e.repeat && ['1','2','x','X'].includes(e.key)){
       e.preventDefault();sample(e.key==='1'?0:e.key==='2'?1:1-selected);

@@ -8,9 +8,11 @@ DeAI Audio uses original stems or locally generated stems to smooth harsh highs 
 
 All audio processing runs in your browser. Your mix and stems stay on your device.
 
-Select **Load demo** to try the app without your own files. For your own song, choose a 44.1, 48 or 96 kHz stereo WAV mix. Add aligned WAV stems individually or from a ZIP, including one lead vocal and one drum stem, or choose **Generate stems** (beta) if you only have the mix. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Use Smart Preview to try a passage, compare two presets against the original, then export a full 24-bit WAV.
+Select **Load demo** to try the app without your own files. For your own song, choose a 44.1, 48 or 96 kHz stereo WAV mix. Add aligned WAV stems individually or from a ZIP, including one lead vocal and one drum stem, or choose **Generate stems** (beta) if you only have the mix. Start with the suggested preset or choose **Drum Match**, **Clean Blend** or **Rap Focus**. Use Smart Preview to try a passage, compare two presets against the original or run a blind three-preset shootout. Check the same passage in the full 24-bit export.
 
 ## What's new
+
+**[v2.17.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.17.0)** adds [Smart Preset Shootout](#smart-preset-shootout), [six playback modes](#playback-simulation) and [preview-to-final checks](#check-a-preview-against-the-full-export) to the CLI. Compare three presets blind, choose a favorite and check the same passages in the finished WAV. The cleanup processing and defaults are unchanged.
 
 **[v2.16.0](https://github.com/mfmiami/de-ai-audio-master/releases/tag/v2.16.0)** brings [Smart Preview 2.0 and blind A/B listening](#smart-preview-and-ab-listening) to the CLI. Find passages where the vocal stands out, the beat hits hardest or the dynamics change. Review listening cues, hear what changed, [inspect the stems](#inspect-the-stems) and [reopen a project](#save-and-reopen-a-project) locally. The cleanup presets, default settings and audio processing are unchanged.
 
@@ -147,6 +149,54 @@ Each run creates a new numbered folder if needed. Use its **stems/** subfolder f
 
 The CLI and [public browser app](https://deaiaudio.app) use the same separation and refinement methods. The browser can use WebGPU, so results can differ slightly. The optional local Python web interface accepts existing stems. See the [Spleeter weights and attribution](ai-audio-clean-master/scripts/deai_compare/split/lib/SPLEETER-LICENSE.txt), [ONNX Runtime license](ai-audio-clean-master/scripts/deai_compare/split/lib/ORT-LICENSE.txt) and [third-party notices](ai-audio-clean-master/scripts/deai_compare/split/lib/ort-1.30/ThirdPartyNotices.txt).
 
+## Smart Preset Shootout
+
+Compare **Drum Match** (`84`), **Clean Blend** (`73`) and **Rap Focus** (`rap`) before committing to a full export. Use the installed `deai-master` command or the main script from the complete skill folder. You’ll need FFmpeg, a stereo mix and matching stems.
+
+```sh
+# See the planned passages and estimated resources without rendering.
+deai-master --input "mix.wav" --stems-dir "mix Stems" --shootout --preflight
+
+# Render three short WAVs per passage and save the inputs and settings.
+deai-master --input "mix.wav" --stems-dir "mix Stems" --shootout \
+  --save-project "mix-project.json" --out-dir "Listening"
+```
+
+Open **Listening/mix-Shootout/Listen.html**. Press **1**, **2** or **3** to switch at the same position, or **X** to cycle through the samples. Levels are matched and the order is randomized for each passage. Listen to all three, then vote or select **No preference**. Votes stay in the tab and reset on reload.
+
+Your votes decide between presets that pass the peak checks. If votes tie, the player looks for a clear difference in typical change from the original across shared measurements. It falls back to the import suggestion when that preset is among the tied leaders. You can choose another preset. The result shows the options for the full render.
+
+- By default the CLI looks for up to three distinct vocal, energy and dynamics passages. When no focus is reliable, it uses one suggested passage. For a faster comparison, add `--preview-focus suggested`, `--preview-focus vocals`, `--preview-focus energy`, `--preview-focus dynamics` or `--preview-start 45`.
+- All three presets use the same tempo, 0% global varispeed and High Frequency Detail off. Use `--preview-seconds 20`, `24` (default) or `30`. A full set of nine 24-second previews takes about 62 MB.
+- The shootout uses the three stock presets. For custom detail settings, a difference signal or a pair of full songs, use [Smart Preview and A/B listening](#smart-preview-and-ab-listening).
+
+### Playback simulation
+
+The **Playback** menu works in the local listening, shootout, inspection and preview check pages. **Studio** plays unfiltered stereo. Try **Smartphone** for a narrow-band mono check, **Car** for bass balance, **Small speakers** for reduced bass, **Mono** for cancellation or **Low volume** for a quieter listen at −18 dB. The settings only affect what you hear.
+
+Studio works directly from the listening folder. For simulations, your browser may need permission to read the WAVs. Choose the folder containing the page, or select its WAV files together. The player verifies the session files locally. Nothing is uploaded. The stem inspector uses its existing monitor files.
+
+### Check a preview against the full export
+
+If Clean Blend was your pick, run the following command. Substitute `84` or `rap` for the other presets. Use the actual folder name printed by the CLI, including any numeric suffix.
+
+```sh
+deai-master --project "mix-project.json" --mode full --fidelity 73 \
+  --check-preview "Listening/mix-Shootout" --out-dir "Final"
+```
+
+`--check-preview` implies full mode and the listening dashboard. You can also provide a single preview folder, an all-passages preview folder or its `session.json`. Use a CLI v2.17.0 preview with the same mix, stems, roles, timing, BPM, preset and resolved detail. The CLI checks the source audio and preview WAVs before rendering. Add `--preflight` to verify the pairing first. With generated stems, reuse the saved project or the existing stem folder.
+
+Open **Final/mix-Full/Listen.html** and follow **Compare previews with the full export**. Each row compares the printed preview with the same frames of the full 24-bit WAV. Select a row to switch between them. Toggle **Match levels** to hear the original loudness difference. The short clips in **Review/** are listening copies. Deliver the full WAV in the parent folder.
+
+| Measurement | What prompts a second listen |
+| --- | --- |
+| Loudness | At least 0.5 LU in either direction, measured as final minus preview |
+| Drum impact or vocal detail | At least 1 dB of change after matching loudness |
+| Stereo width | At least 1.5 dB of change after matching loudness |
+
+The last two rows use the 90th percentile of absolute changes. A dash means fewer than three usable events or six stereo windows. Flagged changes can arise from extra musical context in the full render. Use the cues to listen before deciding. The full session’s `preview_check.comparisons` records the measurements, flags and song-relative cue times in seconds. For a compact copy without source filenames or audio, use **Review/checks.json**.
+
 ## Smart Preview and A/B listening
 
 Install the CLI or extract the complete [skill ZIP](./dist/ai-audio-clean-master-v2-skill.zip) and install FFmpeg. Use a stereo 44.1, 48 or 96 kHz WAV and its aligned stereo stems, including one lead vocal and one drum stem. Put the original mix outside the stem folder. These examples use the same inputs and keep the original pitch and duration.
@@ -179,7 +229,7 @@ Open **Listen.html** in the folder printed by the command. Keep the WAVs beside 
 
 **Preset selection** · A preview, comparison or dashboard uses the stem presets. With automatic fidelity, an explicit Vocal Dance profile picks 84 and an explicit Hip-Hop profile picks Rap Focus. Use `--fidelity 84`, `73`, `rap` or `smart` to make your choice explicit.
 
-Omitting the mode with any listening option starts a preview. Existing commands without these options still default to `--mode audition`, which renders the full song before extracting listening pairs. Classic profiles and manual processing flags keep that original workflow. High Frequency Detail stays Off unless selected.
+Preview timing, a comparison or a dashboard starts a preview when the mode is omitted. The exception is `--check-preview`, which starts a full render. Existing commands without these options still default to `--mode audition`, which renders the full song before extracting listening pairs. Classic profiles and manual processing flags keep that original workflow. High Frequency Detail stays Off unless selected.
 
 **Before exporting**, check the full song with the chosen settings. The short preview can sound slightly different because timing and dynamics depend on material outside the selection. Preview WAVs are labeled separately. A new numbered folder preserves earlier takes on repeat runs. The listening page includes a reference copy and 24-bit processed WAVs, so allow space for up to three audio files per passage plus any optional outputs.
 
