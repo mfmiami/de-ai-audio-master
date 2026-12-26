@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src 'self' file: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>@@TITLE@@ · DeAI Audio</title>
+<style>
+:root{color-scheme:dark;--line:#393c54;--purple:#c2abff;--mint:#65ecd1;--muted:#bcc0d6;--orange:#ffbf90}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0 auto;max-width:925px;padding:26px 16px 48px;color:#f7f6ff;background:radial-gradient(ellipse at top right,#271b42,transparent 70%),#090c15;min-height:100vh;font:1rem/1.5 system-ui,sans-serif}
+header,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;margin-bottom:1.4rem}
+header strong{letter-spacing:-.03em;font-size:1.26rem}
+header span,.small{font-size:.9rem;color:var(--mint)}
+h1,h2,p{margin:0;overflow-wrap:anywhere}
+h1{font-size:clamp(1.55rem,4vw,2.1rem);letter-spacing:-.04em}
+h2{font-size:1.15rem;letter-spacing:-.015em}
+p{color:var(--muted);margin:8px 0;font-size:.94rem}
+section{margin:18px 0;padding:clamp(14px,3vw,25px);border:1px solid var(--line);border-radius:20px;background:linear-gradient(135deg,#191b30,#10121f)}
+button{border:1px solid #454960;color:inherit;border-radius:11px;background:#24273d;padding:11px 16px;font:600 .93rem/1.35 system-ui;cursor:pointer}
+button:hover{border-color:var(--purple)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-offset:3px}
+button:disabled{opacity:.5;cursor:default}
+button[aria-pressed=true]{color:white;border-color:var(--purple);background:#3b305d}
+#play{color:#161225;background:var(--purple);min-width:90px}
+#clock,.range,small{font-variant-numeric:tabular-nums}
+#clock{font-size:.92rem}
+#samples,#picks,#choices,#jump{margin:14px 0}
+#samples button,#picks button,#choices button{flex:1;min-width:92px}
+#samples button{padding:18px 10px;font-size:1.04rem}
+#samples button.heard::after{content:' ✓';color:var(--mint)}
+input[type=range]{width:100%;accent-color:var(--mint);cursor:pointer;margin:2px 0 12px}
+small{display:block;color:var(--muted);font-weight:400}
+#notice,.flag{color:var(--orange)}
+#notice:empty,#jump:empty{display:none}
+#counter,#resultHeadline,.ok{color:var(--mint)}
+summary,a{cursor:pointer;color:var(--purple)}
+code{display:block;border-radius:10px;padding:14px;background:#0b0e19;overflow-wrap:anywhere;font-size:.96rem;user-select:all;color:var(--mint)}
+#again{margin-top:12px}
+#list{display:grid;gap:10px;margin-top:15px}
+#list button{width:100%;display:grid;align-items:center;gap:12px;grid-template-columns:1.7fr repeat(4,1fr);text-align:left;font-variant-numeric:tabular-nums}
+#list button b{overflow-wrap:anywhere}
+#list small{font-size:.82rem}
+#voteHint{margin-top:16px}
+@media(max-width:700px){
+ #list button{grid-template-columns:1fr 1fr;padding:11px}
+ #list button b{grid-column:1/-1}
+ #picks button,#samples button,#choices button{padding:11px 6px;font-size:.9rem;min-width:70px}
+ #picks button:last-child{flex-basis:100%}
+ .row{gap:7px}
+}
+@@MODE_STYLE@@
+</style></head>
+<body>
+<header><strong>DeAI Audio</strong><span>Offline listening · 24-bit WAV</span></header>
+<main>
+<h1 id="heading"></h1>
+<p>@@TITLE@@</p>
+<section id="compare">
+<div class="row"><span id="counter" class="small"></span><h2 id="passage" tabindex="-1"></h2></div>
+<p id="prompt"></p>
+<div id="samples" class="row" aria-label="Samples"></div>
+<input type="range" id="seek" min="0" step=".005" value="0" aria-label="Playback position">
+<div class="row"><button id="play">Play</button><output id="clock" aria-live="off"></output>
+<button id="repeat" aria-pressed="true">Loop</button><button id="match" aria-pressed="true" hidden>Match levels</button></div>
+<p id="notice" role="alert"></p>
+<div class="row" id="jump"></div>
+@@MODES@@
+<div id="vote">
+<p id="voteHint" role="status"></p>
+<div class="row" id="picks"></div>
+</div></section>
+<section id="results" hidden>
+<h2 id="resultHeadline" tabindex="-1"></h2>
+<p id="reason"></p>
+<div class="row" id="choices"></div>
+<p id="quality"></p>
+<div id="next" hidden><p>Use these options with the same project or source files. Point <strong>--check-preview</strong> at this shootout folder.</p>
+<code id="args"></code></div>
+<details><summary>How you voted</summary><div id="history"></div></details>
+<button id="again">New blind comparison</button>
+</section>
+<section id="measurements" hidden>
+<h2>Passages to review</h2>
+<p id="counts"></p><div id="list"></div>
+<p>Level shows final minus preview. Other values show the 90th percentile of absolute changes at matched loudness. Select a passage to hear both prints.</p>
+<details><summary>When to listen again</summary><p id="limits"></p></details>
+<p><a href="checks.json" download="DeAI Audio - Preview checks.json">Save measurements without filenames or audio</a></p>
+</section>
+</main>
+<footer><p id="privacy"></p><p>Keep the WAVs beside this page. Simulations affect playback only. Use Studio for the original stereo playback.</p></footer>
+<script id="data" type="application/json">@@DATA@@</script>
+<script>
+'use strict';
+@@PLAYBACK@@
+@@REVIEW@@
+</script></body></html>

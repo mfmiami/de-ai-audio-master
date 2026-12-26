@@ -1,4 +1,4 @@
 interface:
   display_name: "DeAI Audio"
-  short_description: "Inspect stems, compare blind previews and export 24-bit WAVs"
-  default_prompt: "Use $ai-audio-clean-master to check my mix and stems, compare focused previews in a blind A/B test, explain the listening cues and export the chosen 24-bit WAV after approval."
+  short_description: "Compare three presets blind and verify full 24-bit exports"
+  default_prompt: "Use $ai-audio-clean-master to check my mix and stems, run a blind preset shootout and save a project. After I choose a preset, export the full 24-bit WAV and check it against the previews."

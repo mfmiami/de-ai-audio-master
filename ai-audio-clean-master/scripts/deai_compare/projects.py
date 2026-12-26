@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 RECIPE = ("fidelity", "profile", "bpm", "detail", "compare_with", "preview_seconds",
-          "preview_focus", "mode", "dashboard", "difference", "room_preset", "target_stem",
+          "preview_focus", "mode", "dashboard", "shootout", "difference", "room_preset", "target_stem",
           "oversample", "seed", "varispeed_pct", "skip_stem_reamp", "skip_mix_cleanup",
           "section_tonal_matching", "source_aware_treble", "individual_stems",
           "transient_protection", "no_limiter", "python_lufs")
@@ -107,11 +107,25 @@ def parse(parser, argv):
         defaults["input"] = mix
         if not first.stems_zip:
             defaults["stems_dir"] = parts
+    if first.check_preview is not None and first.mode is None:
+        first.mode = "full"
+        defaults.pop("mode", None)
+    if first.mode in ("full", "audition") or first.inspect_stems or first.recommend_only:
+        defaults.pop("shootout", None)
+    if first.check_preview is not None and "fidelity" in explicit:
+        # Promote one chosen take from a saved pair unless B was explicitly requested.
+        defaults.pop("compare_with", None)
+        if "detail" not in explicit and first.fidelity != doc["settings"].get("fidelity"):
+            defaults.pop("detail", None)
+        defaults.pop("profile", None)
     if first.inspect_stems or first.recommend_only:
         for key in ("mode", "compare_with", "preview_focus", "preview_seconds", "preview_start",
                     "dashboard", "difference", "mp3", "also_float32"):
             defaults.pop(key, None)
-    if first.mode is None and (first.preview_focus or first.preview_start is not None or first.preview_seconds):
+    if first.shootout:
+        for key in ("profile", "fidelity", "detail", "compare_with", "difference"):
+            defaults.pop(key, None)
+    if first.mode is None and (first.shootout or first.preview_focus or first.preview_start is not None or first.preview_seconds):
         defaults["mode"] = "preview"
     if first.mode == "full" and doc["settings"].get("mode") == "preview":
         # Keep the listening preset resolver when promoting even a single preview.

@@ -1,6 +1,5 @@
 """Smart Preview and A/B listening sessions for the main CLI and portable skill."""
 from html import escape
-import hashlib
 import json
 import math
 import os
@@ -10,7 +9,8 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import soundfile as sf
 
-from . import detail_choice, guidance, listen, mastering, preview, rap, render, smart
+from . import consistency, detail_choice, guidance, listen, mastering, preview, rap, render, smart
+from .projects import _digest
 from .common import SR, meter
 
 PRESETS = {"84": 84, "73": 73, "rap": 101}
@@ -77,7 +77,7 @@ def _preview_take(folder, label, session, version, clip):
     sf.write(path, part, SR, subtype="PCM_24")
     if path.stat().st_size != 44 + clip["frames"] * 6:
         raise ValueError("Unexpected preview WAV length")
-    return dict(file=path.name, metrics=stats, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    return dict(file=path.name, metrics=stats, sha256=_digest(path))
 
 
 def _session(source, stems, bpm, suggestion, k, clip):
@@ -130,8 +130,20 @@ def _save_folder(stage, output, name):
     raise FileExistsError("Choose a new output directory")
 
 
+def check_plan(source, stems, args):
+    """A dry run verifies the exact same files and settings as a checked render."""
+    suggestion = smart.recommend(source, stems)
+    plans = _plans(args.fidelity, args.profile, args.detail, args.compare_with, suggestion)
+    tempo = suggestion["bpm"] if args.bpm is None else args.bpm
+    rows = consistency.matches(args.check_preview, consistency.fingerprint(source, stems),
+                               sf.info(source).frames, tempo, plans)
+    return [dict(name=plans[r["index"]]["name"], start_frame=r["start_frame"], frames=r["frames"])
+            for r in rows]
+
+
 def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_with, seconds, start,
-        varispeed, oversample, python_lufs, seed, also_float32, also_mp3, focus=None, difference=False):
+        varispeed, oversample, python_lufs, seed, also_float32, also_mp3, focus=None, difference=False,
+        shootout=False, check_preview=None):
     source, output = Path(source), Path(output)
     problem = mastering._check_setup(source, stems, "auto", varispeed, "off", oversample,
                                      False, python_lufs, seed)
@@ -142,16 +154,30 @@ def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_
     if bpm is not None and not 30 <= bpm <= 240:
         raise ValueError("Use a tempo of 30–240 BPM")
     suggestion = smart.recommend(source, stems)
-    plans = _plans(fidelity, profile, detail, compare_with, suggestion)
+    if shootout:
+        if (mode != "preview" or compare_with or profile != "auto" or fidelity not in ("auto", "smart")
+                or difference or detail != "off" or check_preview is not None):
+            raise ValueError("Use --shootout alone with the three stock presets and detail off.")
+        plans = [_plans(p, "auto", "off", None, suggestion)[0] for p in PRESETS]
+        if start is None and focus is None:
+            focus = "all"
+    else:
+        plans = _plans(fidelity, profile, detail, compare_with, suggestion)
     tempo = suggestion["bpm"] if bpm is None else bpm
+    identity = None
+    checks = None
+    if mode == "preview" or check_preview is not None:
+        identity = consistency.fingerprint(source, stems)
+    if check_preview is not None:
+        checks = consistency.matches(check_preview, identity, sf.info(source).frames, tempo, plans)
     clips = [None]
     if mode == "preview":
         clips = preview.selections(source, stems, 24 if seconds is None else seconds, start, focus)
         print("Smart Preview uses a short passage. Full-song processing can sound different.")
     if fidelity == "smart" or (fidelity == "auto" and profile == "auto"):
         print(f"Suggested {suggestion['preset']}. {suggestion['reason']}")
-    batch = focus == "all"
-    suffix = "Previews" if batch else "Preview" if mode == "preview" else "Full"
+    batch = focus == "all" and not shootout
+    suffix = "Shootout" if shootout else "Previews" if batch else "Preview" if mode == "preview" else "Full"
     with TemporaryDirectory(prefix=".deai-", dir=output) as tmp:
         stage = Path(tmp) / "results"
         stage.mkdir()
@@ -164,9 +190,16 @@ def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_
             if clip and clip.get("fallback_for"):
                 print("No reliable focus for this length. Using one suggested passage.")
             info = _one(source, folder, stems, mode, plans, tempo, suggestion, clip,
-                        also_float32, also_mp3, difference)
+                        also_float32, also_mp3, difference, identity, checks, shootout)
             results.append((name, info))
-        if batch:
+        if shootout:
+            from . import review
+            report = dict(engine=consistency.ENGINE, mode="preview", shootout=True, sample_rate=SR,
+                          bpm=tempo, passages=[item for _, item in results])
+            (stage / "session.json").write_text(json.dumps(report, allow_nan=False, indent=2) + "\n",
+                                                encoding="utf-8")
+            review.shootout(stage, source.stem, report)
+        elif batch:
             report = _index(stage, source, results)
         else:
             report = results[0][1]
@@ -179,6 +212,9 @@ def run(source, output, stems, *, mode, fidelity, profile, detail, bpm, compare_
                 print(f"Monitor only · {final / name / take['difference']['file']}")
     report["dashboard_path"] = str(final / "Listen.html")
     report["report_path"] = str(final / "session.json")
+    if checks:
+        report["check_path"] = str(final / report["preview_check"]["dashboard"])
+        print(f"Compare the preview and final excerpts at {report['check_path']}")
     print(f"Listen locally at {report['dashboard_path']}\nSession report at {report['report_path']}")
     return report
 
@@ -200,7 +236,7 @@ def _index(stage, source, results):
             '</style><body>DeAI Audio · Smart Preview<h1>'+title+'</h1>Choose a passage to compare.'
             + ''.join(links) + '</body></html>')
     (stage / "Listen.html").write_text(html, encoding="utf-8")
-    report = dict(engine="2.16.0", mode="preview", sample_rate=SR, passages=sections)
+    report = dict(engine=consistency.ENGINE, mode="preview", sample_rate=SR, passages=sections)
     (stage / "session.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
 
@@ -225,33 +261,36 @@ def _difference(stage, original, take, label):
 
 
 def _one(source, stage, stems, mode, plans, tempo, suggestion, clip,
-         also_float32, also_mp3, difference):
+         also_float32, also_mp3, difference, identity, checks, shootout):
     start_frame = clip["start"] if clip else 0
     frames = clip["frames"] if clip else sf.info(source).frames
     print(f"{start_frame / SR:g}–{(start_frame+frames) / SR:g} s · {tempo:g} BPM · 0% varispeed")
     suffix = "Preview" if clip else "Full"
     original = {"file": "Original" + ("-Preview" if clip else "") + ".wav"}
-    original["subtype"] = _copy_reference(source, stage / original["file"], start_frame, frames)
+    if not shootout:
+        original["subtype"] = _copy_reference(source, stage / original["file"], start_frame, frames)
     # A stock 84/73 pair can share its cached three-band render. Keep
     # unrelated sessions sequential to release the first set of buffers.
-    share = ({p["version"] for p in plans} == {73, 84}
+    share = ({p["version"] for p in plans[:2]} == {73, 84}
              and all(p["detail"]["mode"] == "off" for p in plans))
     takes = []
     session = None
-    for letter, plan in zip("AB", plans):
+    for letter, plan in zip("ABC", plans):
         label = letter + "-" + plan["name"].replace(" · ", "-").replace(" ", "-")
+        if shootout:
+            label = clip.get("focus", "selection").title() + "-" + label
         print(f"{letter} · {plan['name']}", flush=True)
         if plan["detail"]["requested"] == "adaptive":
             print(f"Adaptive selected {plan['detail']['name']}. {plan['detail']['reason']}")
         if session is None:
             session = _session(source, stems, tempo, suggestion, plan["version"], clip)
-        if not takes:
+        if not takes and not shootout:
             original["metrics"] = session.original
             if clip:
                 offset = clip["start"] - clip["first"]
                 original["metrics"] = meter(session.x[offset:offset + frames])
         take = _render(stage, label, session, plan, clip, also_float32, also_mp3)
-        if not share or letter == "B":
+        if not share or letter != "A":
             session = None
         stats = take["metrics"]
         print(f"  {stats['lufs']:.2f} LUFS · {max(stats['dbtp'], stats['peak8']):.2f} dBTP · "
@@ -267,14 +306,25 @@ def _one(source, stage, stems, mode, plans, tempo, suggestion, clip,
         if guide["safety_warning"]:
             print("Check output peaks before using this take.")
         if cue:
-            print(f"Review {'AB'[i]} · {cue['label']} at {cue['song_seconds']:g} s. {cue['tip']}")
+            print(f"Review {'ABC'[i]} · {cue['label']} at {cue['song_seconds']:g} s. {cue['tip']}")
         if difference:
             take["difference"] = _difference(stage, original, take, "AB"[i])
-    report = dict(engine="2.16.0", mode=mode, sample_rate=SR, bit_depth=24,
+    report = dict(engine=consistency.ENGINE, mode=mode, sample_rate=SR, bit_depth=24,
                   frames=frames, start_frame=start_frame, source_frames=sf.info(source).frames,
                   bpm=tempo, varispeed_pct=0, original=original, recommendation=suggestion, takes=takes)
+    if identity:
+        report["input_sha256"] = identity
     if clip:
         report["preview"] = clip
+        for take in takes:
+            take["preview_id"] = consistency.stamp(report, take)
+    if shootout:
+        del report["original"]
+        return report
+    if checks:
+        from . import review
+        report["preview_check"] = consistency.check(stage, source, stems, takes, checks)
+        review.checks(stage, source.stem, report["preview_check"], tempo)
     from .smart_import import annotate
     annotate(report)
     (stage / "session.json").write_text(json.dumps(report, allow_nan=False, indent=2) + "\n",
@@ -282,13 +332,16 @@ def _one(source, stage, stems, mode, plans, tempo, suggestion, clip,
 
     def playable(item):
         record = dict(item, peaks=_peaks(stage / item["file"]))
+        if "sha256" not in record:
+            record["sha256"] = _digest(stage / item["file"])
         if "difference" in item:
             diff = item["difference"]
-            record["difference"] = dict(diff, peaks=_peaks(stage / diff["file"]))
+            record["difference"] = dict(diff, peaks=_peaks(stage / diff["file"]),
+                                        sha256=_digest(stage / diff["file"]))
         return record
 
     label = clip.get("focus", suffix).title() if clip else suffix
     page = listen.page(f"{source.stem} · {label}", playable(original),
-                       [playable(t) for t in takes], start_frame=start_frame)
+                       [playable(t) for t in takes], start_frame=start_frame, checked=bool(checks))
     (stage / "Listen.html").write_text(page, encoding="utf-8")
     return report

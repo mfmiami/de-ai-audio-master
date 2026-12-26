@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "de-ai-audio-master"
-version = "2.16.0"
+version = "2.17.0"
 description = "Standalone local DSP tool and AI agent skill for cleaning technical artifacts in AI-generated tracks"
 readme = "README.md"
 license = "MIT"
@@ -21,10 +21,12 @@ deai-master-ui = "deai_master.web_ui:main"
 deai-master-compare = "deai_master.comparisons.__main__:main"
 
 [tool.setuptools]
+# The player templates and splitter runtime are explicit non-Python resources.
+include-package-data = false
 packages = ["deai_master", "deai_master.comparisons"]
 
 [tool.setuptools.package-dir]
 "deai_master.comparisons" = "ai-audio-clean-master/scripts/deai_compare"
 
 [tool.setuptools.package-data]
-"deai_master.comparisons" = ["split/*.mjs", "split/lib/*.txt", "split/lib/ort-1.30/*"]
+"deai_master.comparisons" = ["*.html", "*.js", "split/*.mjs", "split/lib/*.txt", "split/lib/ort-1.30/*"]

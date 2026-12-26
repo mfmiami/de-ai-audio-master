@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import soundfile as sf
 
-from . import listening, rap, render, smart_import
+from . import listening, player, rap, render, smart_import
 from .common import SR
 
 
@@ -107,7 +107,7 @@ def inspect(source, stems, output):
         smart_import.annotate(report)
         data = json.dumps(report, allow_nan=False, separators=(",", ":"))
         (stage / "inspection.json").write_text(data + "\n", encoding="utf-8")
-        before, after = _HTML.split("@@REPORT@@")
+        before, after = player.embed(_HTML, media=False).split("@@REPORT@@")
         page = before.replace("@@TITLE@@", escape(mix.stem)) + data.replace("<", r"\u003c") + after
         (stage / "Inspect.html").write_text(page, encoding="utf-8")
         final = listening._save_folder(stage, out, f"{mix.stem}-Inspection")
@@ -134,15 +134,18 @@ article{display:grid;grid-template-columns:minmax(120px,1fr) minmax(90px,2fr) 98
 strong,small{display:block;overflow-wrap:anywhere}small{font-size:.875rem}output{font:14px monospace}canvas{width:100%;height:54px;background:#0c0e1d;cursor:crosshair;border-radius:6px}
 .dim canvas{opacity:.42}.flag,#notice{color:#ffd094}#notice:empty{display:none}
 @media(max-width:680px){article{grid-template-columns:1fr auto}canvas{grid-area:2/1/3/3}article .controls{grid-column:1/3;margin:0}main{padding:11px}button{padding:9px}}
+@@MODE_STYLE@@
 </style></head><body><header>DeAI Audio · Stem inspector</header><h1>@@TITLE@@</h1>
 <p id="status"></p><main><div id="bus"><div class="controls"><button id="mix">Original</button><button id="sum">Stem sum</button>
 <button id="mono">Mono</button><button id="reset">Reset mix</button></div>
 <div class="controls"><button id="play">Play</button><input id="seek" type="range" min="0" step=".01" aria-label="Seek"><output id="clock"></output></div>
+@@MODES@@
 <p id="notice" role="alert"></p></div><div id="parts"></div></main>
 <p>Solo or mute any combination. Select a waveform to seek. Waveforms scale to each part’s own peak. Playback uses a shared clock and matches the original and complete sum by RMS. The difference uses the unadjusted sum. Keep the monitor folder beside this page.</p>
 <script type="application/json" id="data">@@REPORT@@</script>
 <script>
 'use strict';
+@@PLAYBACK@@
 const $=id=>document.getElementById(id),info=JSON.parse($('data').textContent);
 const rate=info.sample_rate,n=info.frames,size=info.block_frames,span=n/rate,seek=$('seek');
 const parts=[],voices=new Set(),stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
@@ -217,7 +220,7 @@ async function start(){
   if(pos>=span)pos=0;
   try{
     if(!ctx){
-      ctx=new AudioContext({sampleRate:rate});bus=ctx.createGain();bus.channelCountMode='explicit';bus.connect(ctx.destination);
+      ctx=new AudioContext({sampleRate:rate});bus=ctx.createGain();bus.channelCountMode='explicit';playback.bus(ctx,bus,ctx.destination);
       for(const p of parts){p.level=ctx.createGain();p.level.gain.value=0;p.level.connect(bus)}
     }
     await ctx.resume();if(id!==token)return;

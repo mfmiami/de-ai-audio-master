@@ -264,6 +264,14 @@ def prepare(args):
             clips = preview.selections(mix, folder, getattr(args, "preview_seconds", None) or 24,
                                        getattr(args, "preview_start", None), getattr(args, "preview_focus", None))
             report["passages"] = clips
+            if getattr(args, "shootout", False):
+                report["shootout"] = dict(presets=[84, 73, 101], previews=3 * len(clips), detail="off")
+        if args.preflight and report["ready"] and getattr(args, "check_preview", None):
+            if splitting:
+                report["preview_check"] = "Deferred until the generated stems are available."
+            else:
+                from . import listening
+                report["preview_check"] = listening.check_plan(mix, folder, args)
         if not args.preflight:
             if edits and not args.auto_align:
                 summary = ", ".join(c["name"] for c in edits)

@@ -44,10 +44,15 @@ def estimate(seconds, stems, args):
         passages = 3 if preview and getattr(args, "preview_focus", None) == "all" else 1
         duration = min(seconds, (getattr(args, "preview_seconds", None) or 24) + 6) if preview else seconds
         takes = len(set(getattr(args, "versions", []))) or (2 if getattr(args, "compare_with", None) else 1)
+        if getattr(args, "shootout", False):
+            takes = 3
         extra = 1.5 if getattr(args, "detail", "off") != "off" else 1.
         add("preview" if preview else "render",
             (2 + duration * (.23 + .015 * stems)) * takes * extra * passages,
             .35 + duration * (.0075 + .00018 * stems + .0006 * (takes - 1)))
+        if getattr(args, "check_preview", None):
+            # A session may hold three passages per take. Comparisons read one at a time.
+            add("check-preview", 3 * takes * min(seconds, 30) * .05, .48)
     ram_est = max((s["working_gb"] for s in steps), default=0.)
     cautious = limited or ram_est > (ram or 8) * .45
     return dict(cpu_count=cores, physical_ram_gb=ram, ffmpeg=bool(shutil.which("ffmpeg")),
