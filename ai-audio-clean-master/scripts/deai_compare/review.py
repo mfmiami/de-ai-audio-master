@@ -54,6 +54,7 @@ def checks(folder, title, report, bpm):
                         comparisons=[{k: v for k, v in g.items() if k != "items"} |
                                      dict(preview_lufs=g["items"][0]["lufs"], final_lufs=g["items"][1]["lufs"])
                                      for g in groups])
-    (folder / "Review" / "checks.json").write_text(
-        json.dumps(measurements, indent=2, allow_nan=False) + "\n", encoding="utf-8")
-    _page(folder / report["dashboard"], title, dict(shootout=False, groups=groups, limits=LIMITS))
+    text = json.dumps(measurements, indent=2, allow_nan=False) + "\n"
+    (folder / "Review" / "checks.json").write_bytes(text.encode("utf-8"))
+    _page(folder / report["dashboard"], title,
+          dict(shootout=False, groups=groups, limits=LIMITS, measurements=text))

@@ -242,8 +242,11 @@ assert.deepEqual(items.map(t=>t.version),[84,73,101]);
         self.assertEqual(row["readings"]["loudness"], 0.)
         self.assertEqual((full / "Review" / row["excerpt"]).read_bytes(), (full / row["full"]).read_bytes())
         self.assertIn("Review/Check.html", (full / "Listen.html").read_text())
-        self.assertTrue((full / info["preview_check"]["dashboard"]).exists())
-        public = (full / "Review" / "checks.json").read_text()
+        page = (full / info["preview_check"]["dashboard"]).read_text(encoding="utf-8")
+        data = json.loads(page.split('<script id="data" type="application/json">')[1].split("</script>")[0])
+        public = (full / "Review" / "checks.json").read_text(encoding="utf-8")
+        self.assertEqual(data["measurements"], public)
+        self.assertIn("new Blob([data.measurements]", page)
         self.assertEqual(json.loads(public)["comparisons"][0]["readings"], row["readings"])
         for text in (str(self.mix), self.mix.name, row["full"], "input_sha256", "tempo_override"):
             self.assertNotIn(text, public)

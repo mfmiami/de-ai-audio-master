@@ -172,6 +172,9 @@ function reading(k,n){
   return (k==='loudness'&&n>0?'+':'')+n.toFixed(2)+unit;
 }
 function showChecks(){
+  // Browsers can ignore download on a link to a neighboring file: URL.
+  // Use exactly the UTF-8 report written by the CLI, local to this page.
+  $('checksDownload').href=URL.createObjectURL(new Blob([data.measurements],{type:'application/json'}));
   $('measurements').hidden=false;
   const marked=groups.filter(g=>g.flags.length).length;
   const limited=groups.filter(g=>g.limited.length).length;
